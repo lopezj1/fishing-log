@@ -129,7 +129,7 @@ def cmd_db(args):
 
 def cmd_spots(args):
     if args.spots_command == "load":
-        path = Path(args.path) if args.path else config.BASE_DIR / "seed" / "spots.json"
+        path = Path(args.path) if args.path else config.DATA_DIR / "spots.json"
         n = db.load_spots(path)
         if n:
             print(f"Loaded {n} spot(s) from {path}.")
@@ -210,7 +210,7 @@ def main():
     p_spots = sub.add_parser("spots", help="Spot gazetteer")
     spots_sub = p_spots.add_subparsers(dest="spots_command", required=True)
     p_spots_load = spots_sub.add_parser(
-        "load", help="Load/update spots from a JSON seed file (default: seed/spots.json)"
+        "load", help="Load/update spots from a JSON file (default: $FISHING_LOG_DATA_DIR/spots.json)"
     )
     p_spots_load.add_argument("path", nargs="?", help="Path to spots JSON")
     p_spots_find = spots_sub.add_parser("find", help="Look up a spot by name or alias")

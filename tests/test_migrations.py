@@ -17,19 +17,19 @@ def make_v1_db(path):
                            lat, lon, location_name, fit_file_path, noaa_station_id, notes)
         VALUES
           (1, '2024-06-01', '2024-06-01T10:00:00+00:00', '2024-06-01T13:00:00+00:00',
-           3.0, 40.10, -74.03, NULL, '/fits/a.fit', '8531680', 'fit trip'),
+           3.0, 35.00, -80.00, NULL, '/fits/a.fit', '0000001', 'fit trip'),
           (2, '2023-10-15', '2023-10-15T22:30:00+00:00', '2023-10-16T01:00:00+00:00',
            2.5, 37.0, -76.3, 'Chesapeake Bay', NULL, '8638610', 'csv trip');
         INSERT INTO catches (trip_id, caught_at, species, length_cm, weight_kg, kept, notes)
         VALUES
-          (1, '2024-06-01T11:00:00+00:00', 'Striped Bass', 71.12, 4.0, 0, 'on the drop'),
-          (1, NULL, 'Bluefish', NULL, NULL, 1, NULL),
-          (2, NULL, 'Red Drum', 50.8, NULL, 1, NULL);
+          (1, '2024-06-01T11:00:00+00:00', 'Fish A', 71.12, 4.0, 0, 'synthetic note'),
+          (1, NULL, 'Fish B', NULL, NULL, 1, NULL),
+          (2, NULL, 'Fish C', 50.8, NULL, 1, NULL);
         INSERT INTO environmental_data (trip_id, wind_speed_mps, wind_cardinal,
                                         water_temp_c, tide_phase)
         VALUES (1, 5.0, 'SW', 20.0, 'incoming');
         INSERT INTO gps_track (trip_id, ts, lat, lon) VALUES
-          (1, '2024-06-01T10:00:00+00:00', 40.1, -74.03);
+          (1, '2024-06-01T10:00:00+00:00', 35.0, -80.0);
     """)
     conn.close()  # user_version stays 0, like real pre-runner databases
 
@@ -54,9 +54,9 @@ def test_v1_db_upgrades_without_data_loss(tmp_path):
         trips = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM trips")}
         assert set(trips) == {1, 2}
         t1, t2 = trips[1], trips[2]
-        assert (t1["lat"], t1["lon"], t1["duration_hours"]) == (40.10, -74.03, 3.0)
+        assert (t1["lat"], t1["lon"], t1["duration_hours"]) == (35.00, -80.00, 3.0)
         assert t1["fit_file_path"] == "/fits/a.fit" and t1["source"] == "garmin"
-        assert t1["notes"] == "fit trip" and t1["noaa_station_id"] == "8531680"
+        assert t1["notes"] == "fit trip" and t1["noaa_station_id"] == "0000001"
         assert t2["location_name"] == "Chesapeake Bay" and t2["source"] == "xlsx"
         # local times backfilled from UTC
         assert t1["tz"] == "America/New_York"
@@ -70,10 +70,10 @@ def test_v1_db_upgrades_without_data_loss(tmp_path):
         assert len(obs) == 3
         bass = dict(obs[0])
         assert bass["who"] == "me" and bass["qty"] == 1
-        assert bass["species"] == "Striped Bass"
+        assert bass["species"] == "Fish A"
         assert bass["max_weight_lb"] == pytest.approx(8.82, abs=0.01)
         assert bass["max_length_in"] == pytest.approx(28.0, abs=0.01)
-        assert bass["kept"] == 0 and bass["notes"] == "on the drop"
+        assert bass["kept"] == 0 and bass["notes"] == "synthetic note"
         assert bass["observed_at"] == "2024-06-01T11:00:00+00:00"
 
         # child tables untouched and still pointing at trips

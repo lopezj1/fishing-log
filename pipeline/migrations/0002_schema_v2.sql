@@ -5,7 +5,7 @@
 -- table rebuild) and runs PRAGMA foreign_key_check before committing.
 
 -- ---------------------------------------------------------------------------
--- Spots (gazetteer). Column contract matches seed/spots.json.
+-- Spots (gazetteer). Column contract matches the spots JSON format (seed/spots.example.json).
 -- ---------------------------------------------------------------------------
 CREATE TABLE spots (
     id                      INTEGER PRIMARY KEY,

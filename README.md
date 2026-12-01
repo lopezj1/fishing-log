@@ -161,10 +161,13 @@ Available dimensions: `tide_phase`, `pressure_trend`, `weather_category`, `trip_
 ### Spots
 
 ```bash
-fishing-log spots load               # load/update seed/spots.json (skipped if missing)
-fishing-log spots load my_spots.json
-fishing-log spots find sh-rip        # case-insensitive, fuzzy name/alias lookup
+fishing-log spots load               # load/update $FISHING_LOG_DATA_DIR/spots.json (skipped if missing)
+fishing-log spots load seed/spots.example.json
+fishing-log spots find ej            # case-insensitive, fuzzy name/alias lookup
 ```
+
+Your real spot list is personal data: keep it in `FISHING_LOG_DATA_DIR`, outside
+the repo. `seed/spots.example.json` shows the format with fictional spots.
 
 ## Database Schema
 

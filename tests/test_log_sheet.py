@@ -3,11 +3,11 @@ from pipeline.models import EnvironmentalData, Observation, Spot, Tip, Trip
 
 
 def _make_trip(db_path):
-    sh = db.upsert_spot(Spot(name="Sandy Hook Rip", aliases=["sh-rip"], type="surf",
-                             lat=40.47, lon=-74.01,
-                             noaa_tide_station="8531680",
-                             noaa_tide_station_name="Sandy Hook, NJ"), db_path)
-    rb = db.upsert_spot(Spot(name="Raritan Bay", aliases=["rb"]), db_path)
+    sh = db.upsert_spot(Spot(name="Example Jetty", aliases=["ex-jetty"], type="surf",
+                             lat=10.5, lon=-20.5,
+                             noaa_tide_station="0000001",
+                             noaa_tide_station_name="Example Harbor"), db_path)
+    rb = db.upsert_spot(Spot(name="Sample Bay", aliases=["sb"]), db_path)
     trip_id = db.insert_trip(
         Trip(
             trip_date="2024-10-12",
@@ -16,11 +16,11 @@ def _make_trip(db_path):
             tz="America/New_York",
             trip_type="surf",
             bait_present=True,
-            bait_type="Peanut bunker",
+            bait_type="Test baitfish",
             water_clarity="Clear",
-            notes="blitz at first light",
-            comments="bring bigger plugs",
-            raw_text="sh-rip, rb 615-945 2 bass 8lb SP minnow",
+            notes="synthetic note",
+            comments="synthetic comment",
+            raw_text="ex-jetty, sb 615-945 2 bass 8lb test plug",
             source="sms",
             obs_wind_dir="NW",
             obs_wind_speed_mph=12,
@@ -29,18 +29,18 @@ def _make_trip(db_path):
         spot_ids=[sh, rb],
         db_path=db_path,
     )
-    db.add_trip_lures(trip_id, [("SP Minnow", 1.5), ("Bucktail", 1.0)], db_path)
-    db.insert_observation(Observation(trip_id=trip_id, species="Striped Bass", qty=2,
-                                      max_weight_lb=8.0, lure="SP Minnow", lure_oz=1.5),
+    db.add_trip_lures(trip_id, [("Test Plug", 1.5), ("Test Jig", 1.0)], db_path)
+    db.insert_observation(Observation(trip_id=trip_id, species="Fish A", qty=2,
+                                      max_weight_lb=8.0, lure="Test Plug", lure_oz=1.5),
                           db_path)
-    db.insert_observation(Observation(trip_id=trip_id, species="Bluefish", qty=1,
+    db.insert_observation(Observation(trip_id=trip_id, species="Fish B", qty=1,
                                       max_weight_lb=3.5), db_path)
-    db.insert_observation(Observation(trip_id=trip_id, who="other", species="Striped Bass",
+    db.insert_observation(Observation(trip_id=trip_id, who="other", species="Fish A",
                                       qty=5, max_weight_lb=20.0), db_path)
     db.upsert_env(EnvironmentalData(
         trip_id=trip_id, wind_speed_mps=4.0, wind_cardinal="SW", wave_height_m=0.6,
         water_temp_c=17.0, air_temp_c=12.0, pressure_msl_hpa=1016.0,
-        weather_category="sunny", tide_phase="incoming", tide_station_id="8531680",
+        weather_category="sunny", tide_phase="incoming", tide_station_id="0000001",
         sunrise_utc="2024-10-12T11:09:00+00:00", sunset_utc="2024-10-12T22:28:00+00:00",
         mins_to_next_high=30,
     ), db_path)
@@ -54,10 +54,10 @@ def test_trip_without_gps_and_multi_spot(db_path):
     assert trip["start_local"] == "2024-10-12T06:15:00-04:00"
     assert trip["start_time"] == "2024-10-12T10:15:00+00:00"
     # no GPS on the trip itself -> location from the first spot
-    assert (trip["lat"], trip["lon"]) == (40.47, -74.01)
-    assert trip["noaa_station_id"] == "8531680"
-    assert [s.name for s in db.get_trip_spots(trip_id, db_path)] == ["Sandy Hook Rip",
-                                                                   "Raritan Bay"]
+    assert (trip["lat"], trip["lon"]) == (10.5, -20.5)
+    assert trip["noaa_station_id"] == "0000001"
+    assert [s.name for s in db.get_trip_spots(trip_id, db_path)] == ["Example Jetty",
+                                                                   "Sample Bay"]
     assert [t["id"] for t in db.get_trips_missing_env(db_path)] == []
 
 
@@ -86,20 +86,20 @@ def test_log_sheet_columns_and_values(db_path):
         "Moon Phase (%)": None,
         "Tide": "Incoming, High",
         "High Tide Time": "08:30",       # midpoint 08:00 local + 30 min
-        "High Tide Location": "Sandy Hook, NJ",
+        "High Tide Location": "Example Harbor",
         "Barometer": 30.0,
         "Water Temp": 62.6,
         "Ambient Temp": 53.6,
         "Bait Present": "Yes",
-        "Bait Type": "Peanut bunker",
-        "Spot": "Sandy Hook Rip, Raritan Bay",
+        "Bait Type": "Test baitfish",
+        "Spot": "Example Jetty, Sample Bay",
         "Fish Caught": "Yes",
-        "Lures": "SP Minnow, Bucktail",
+        "Lures": "Test Plug, Test Jig",
         "Weight": "1.5, 1",
-        "Notes": "blitz at first light",
+        "Notes": "synthetic note",
         "Type": "Surf",
-        "Comments": "bring bigger plugs",
-        "Species": "Striped Bass, Bluefish",   # only who='me'
+        "Comments": "synthetic comment",
+        "Species": "Fish A, Fish B",   # only who='me'
         "Qty": 3,
         "Max Weight": 8.0,
         "Water Clarity": "Clear",
@@ -136,7 +136,7 @@ def test_analysis_counts_my_fish(db_path):
     trip_id = _make_trip(db_path)
     rows = analysis.catch_rate_by_trip(db_path)
     assert rows[0]["catch_count"] == 3
-    assert rows[0]["location_name"] == "Sandy Hook Rip, Raritan Bay"
+    assert rows[0]["location_name"] == "Example Jetty, Sample Bay"
     summary = analysis.pattern_summary("wind_cardinal", db_path)
     assert summary == [{"condition": "NW", "trips": 1, "total_hours": None,
                         "total_catches": 3, "catch_rate": None}]
@@ -144,12 +144,12 @@ def test_analysis_counts_my_fish(db_path):
 
 
 def test_tips(db_path):
-    sh = db.upsert_spot(Spot(name="Sandy Hook Rip"), db_path)
-    db.insert_tip(Tip(text="Fish the rip on the first of the outgoing", spot_id=sh,
+    sh = db.upsert_spot(Spot(name="Example Jetty"), db_path)
+    db.insert_tip(Tip(text="Fish the example jetty on the outgoing", spot_id=sh,
                       season="Fall", conditions={"tide": "outgoing"}, source="notes"),
                   db_path)
-    db.insert_tip(Tip(text="NW wind flattens the surf", conditions={"wind": "NW"}), db_path)
-    db.insert_tip(Tip(text="Spring bunker in the bay", season="Spring"), db_path)
+    db.insert_tip(Tip(text="NW wind is calm here", conditions={"wind": "NW"}), db_path)
+    db.insert_tip(Tip(text="Spring note for the bay", season="Spring"), db_path)
 
     fall_sh = db.query_tips(spot_id=sh, season="fall", db_path=db_path)
     assert [t.text[:4] for t in fall_sh] == ["Fish", "NW w"]

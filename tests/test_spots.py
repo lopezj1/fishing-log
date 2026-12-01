@@ -7,17 +7,17 @@ from pipeline.models import Spot
 
 SEED = [
     {
-        "name": "Sandy Hook Rip", "aliases": ["sh-rip", "SH Rip", "the rip"],
-        "lat": 40.47, "lon": -74.01, "type": "surf", "region": "Sandy Hook",
-        "noaa_tide_station": "8531680", "noaa_tide_station_name": "Sandy Hook, NJ",
-        "ndbc_buoy": "44065", "usgs_gauge": None, "confidence": "high",
+        "name": "Example Jetty", "aliases": ["ex-jetty", "EX Jetty", "the jetty"],
+        "lat": 10.5, "lon": -20.5, "type": "surf", "region": "Example Coast",
+        "noaa_tide_station": "0000001", "noaa_tide_station_name": "Example Harbor",
+        "ndbc_buoy": "00003", "usgs_gauge": None, "confidence": "high",
         "notes": "north end",
     },
     {
-        "name": "Raritan Bay", "aliases": ["rb"], "lat": 40.48, "lon": -74.18,
-        "type": "boat", "region": "Raritan Bay", "noaa_tide_station": "8531545",
+        "name": "Sample Bay", "aliases": ["sb"], "lat": 11.5, "lon": -21.5,
+        "type": "boat", "region": "Sample Bay", "noaa_tide_station": "0000002",
         "noaa_tide_station_name": "Great Kills Harbor", "ndbc_buoy": None,
-        "usgs_gauge": "01407600", "confidence": "Medium", "notes": None,
+        "usgs_gauge": "00000004", "confidence": "Medium", "notes": None,
     },
 ]
 
@@ -31,12 +31,12 @@ def seeded(db_path, tmp_path):
 
 
 def test_load_spots_columns_and_aliases(seeded):
-    spot = db.find_spot("Sandy Hook Rip", seeded)
-    assert spot.aliases == ["sh-rip", "SH Rip", "the rip"]
-    assert (spot.lat, spot.type, spot.ndbc_buoy, spot.confidence) == (40.47, "surf", "44065", "high")
-    rb = db.find_spot("Raritan Bay", seeded)
+    spot = db.find_spot("Example Jetty", seeded)
+    assert spot.aliases == ["ex-jetty", "EX Jetty", "the jetty"]
+    assert (spot.lat, spot.type, spot.ndbc_buoy, spot.confidence) == (10.5, "surf", "00003", "high")
+    rb = db.find_spot("Sample Bay", seeded)
     assert rb.confidence == "medium"  # normalized
-    assert rb.usgs_gauge == "01407600"
+    assert rb.usgs_gauge == "00000004"
 
 
 def test_load_spots_is_idempotent_and_updates(seeded, tmp_path):
@@ -46,7 +46,7 @@ def test_load_spots_is_idempotent_and_updates(seeded, tmp_path):
     db.load_spots(seed, seeded)
     spots = db.list_spots(seeded)
     assert len(spots) == 2
-    sh = db.find_spot("sandy hook rip", seeded)
+    sh = db.find_spot("example jetty", seeded)
     assert sh.notes == "updated" and sh.aliases == ["shr"]
 
 
@@ -56,17 +56,17 @@ def test_load_spots_missing_file_is_skipped(db_path, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("sh-rip", "Sandy Hook Rip"),
-    ("SH-RIP", "Sandy Hook Rip"),
-    ("  sh rip ", "Sandy Hook Rip"),       # punctuation/space-insensitive
-    ("shrip", "Sandy Hook Rip"),
-    ("RB", "Raritan Bay"),
-    ("raritan", "Raritan Bay"),             # prefix close enough
-    ("rip", None),                          # too short/ambiguous
-    ("Raritn Bay", "Raritan Bay"),          # typo -> fuzzy
-    ("sandy hook rp", "Sandy Hook Rip"),
-    ("the ripp", "Sandy Hook Rip"),
-    ("Barnegat Inlet", None),
+    ("ex-jetty", "Example Jetty"),
+    ("EX-JETTY", "Example Jetty"),
+    ("  ex jetty ", "Example Jetty"),       # punctuation/space-insensitive
+    ("exjetty", "Example Jetty"),
+    ("SB", "Sample Bay"),
+    ("sample", "Sample Bay"),             # prefix close enough
+    ("bay", None),                          # too short/ambiguous
+    ("Sampel Bay", "Sample Bay"),          # typo -> fuzzy
+    ("example jety", "Example Jetty"),
+    ("the jety", "Example Jetty"),
+    ("Nowhere Point", None),
     ("", None),
 ])
 def test_find_spot(seeded, query, expected):
@@ -75,18 +75,18 @@ def test_find_spot(seeded, query, expected):
 
 
 def test_resolve_spots_multi_value_cell(seeded):
-    spots, unmatched = db.resolve_spots("sh-rip, RB, Nowhere, the rip", seeded)
-    assert [s.name for s in spots] == ["Sandy Hook Rip", "Raritan Bay"]
+    spots, unmatched = db.resolve_spots("ex-jetty, SB, Nowhere, the jetty", seeded)
+    assert [s.name for s in spots] == ["Example Jetty", "Sample Bay"]
     assert unmatched == ["Nowhere"]
 
 
 def test_spot_crud(db_path):
-    sid = db.upsert_spot(Spot(name="IBSP A7", aliases=["a7"], type="surf"), db_path)
-    db.add_spot_alias(sid, "Island Beach A7", db_path)
-    assert db.find_spot("island beach a7", db_path).id == sid
-    assert db.get_spot(sid, db_path).aliases == ["a7", "Island Beach A7"]
+    sid = db.upsert_spot(Spot(name="Test Pier 7", aliases=["tp7"], type="surf"), db_path)
+    db.add_spot_alias(sid, "Pier Seven", db_path)
+    assert db.find_spot("pier seven", db_path).id == sid
+    assert db.get_spot(sid, db_path).aliases == ["tp7", "Pier Seven"]
     # invalid enum values are stored as NULL rather than failing the load
-    db.upsert_spot(Spot(name="IBSP A7", type="pier"), db_path)
+    db.upsert_spot(Spot(name="Test Pier 7", type="pier"), db_path)
     assert db.get_spot(sid, db_path).type is None
     assert db.delete_spot(sid, db_path)
-    assert db.find_spot("a7", db_path) is None
+    assert db.find_spot("tp7", db_path) is None

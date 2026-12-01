@@ -160,7 +160,7 @@ _SPOT_COLS = [f.name for f in dataclasses.fields(Spot) if f.name not in ("id", "
 
 
 def _norm(text: str) -> str:
-    """Lowercase and drop everything but letters/digits ('SH-Rip ' -> 'shrip')."""
+    """Lowercase and drop everything but letters/digits ('Ex-Jetty ' -> 'exjetty')."""
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
@@ -286,7 +286,7 @@ def resolve_spots(cell: str, db_path: Optional[Path] = None
 
 
 def load_spots(path: Path, db_path: Optional[Path] = None) -> int:
-    """Upsert spots from a seed JSON file (list of objects). Returns count.
+    """Upsert spots from a spots JSON file (list of objects). Returns count.
 
     A missing file is not an error: prints a note and returns 0.
     """

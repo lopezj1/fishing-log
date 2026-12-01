@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Example Jetty",
+    "aliases": ["ej", "ex-jetty"],
+    "lat": 10.5,
+    "lon": -20.5,
+    "type": "surf",
+    "region": "Example Coast",
+    "noaa_tide_station": "0000001",
+    "noaa_tide_station_name": "Example Harbor",
+    "ndbc_buoy": "00003",
+    "usgs_gauge": null,
+    "confidence": "high",
+    "notes": "Fictional spot for documentation and tests."
+  },
+  {
+    "name": "Sample Bay",
+    "aliases": ["sb"],
+    "lat": 11.5,
+    "lon": -21.5,
+    "type": "boat",
+    "region": "Example Coast",
+    "noaa_tide_station": "0000002",
+    "noaa_tide_station_name": "Sample Point",
+    "ndbc_buoy": null,
+    "usgs_gauge": "00000004",
+    "confidence": "medium",
+    "notes": "Fictional spot."
+  }
+]

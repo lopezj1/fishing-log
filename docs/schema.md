@@ -39,7 +39,7 @@ row becomes one `observations` row with `who='me'`, `qty=1`,
 
 | Table | Purpose |
 |---|---|
-| `spots` | Gazetteer. Columns match `seed/spots.json`: `name` (unique, case-insensitive), `lat`, `lon`, `type` (surf/boat/both), `region`, `noaa_tide_station`, `noaa_tide_station_name`, `ndbc_buoy`, `usgs_gauge`, `confidence` (high/medium/low), `notes` |
+| `spots` | Gazetteer. Columns match the spots JSON format (`$FISHING_LOG_DATA_DIR/spots.json`, example in `seed/spots.example.json`): `name` (unique, case-insensitive), `lat`, `lon`, `type` (surf/boat/both), `region`, `noaa_tide_station`, `noaa_tide_station_name`, `ndbc_buoy`, `usgs_gauge`, `confidence` (high/medium/low), `notes` |
 | `spot_aliases` | `aliases` from the seed, one row each (case-insensitive) |
 | `trips` | One row per trip. `trip_date`, UTC `start_time`/`end_time`, local `start_local`/`end_local` (ISO with offset) + `tz`, optional `lat`/`lon`, `trip_type` (surf/boat), `season` override, `bait_present`, `bait_type`, `water_clarity`, `notes`, `comments`, `raw_text`, `source` (sms/telegram/xlsx/garmin/manual), observed conditions `obs_*` |
 | `trip_spots` | Ordered spots per trip (multi-spot trips) |
