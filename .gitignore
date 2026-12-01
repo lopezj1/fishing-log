@@ -1,6 +1,7 @@
 .env
-data/fishing_log.db
-data/fits/
+# Private data dir: never commit real trips, spots or eval cases
+data/*
+!data/.gitkeep
 __pycache__/
 **/__pycache__/
 *.pyc
