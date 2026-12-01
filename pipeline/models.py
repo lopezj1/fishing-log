@@ -1,35 +1,98 @@
-"""Dataclasses representing core domain objects."""
+"""Dataclasses representing core domain objects (schema v2)."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Optional
+
+TRIP_TYPES = ("surf", "boat")
+TRIP_SOURCES = ("sms", "telegram", "xlsx", "garmin", "manual")
+SPOT_TYPES = ("surf", "boat", "both")
+CONFIDENCE_LEVELS = ("high", "medium", "low")
+OBSERVERS = ("me", "other", "report")
 
 
 @dataclass
-class Trip:
-    trip_date: str                          # "YYYY-MM-DD"
-    start_time: str                         # ISO 8601 UTC
-    end_time: str                           # ISO 8601 UTC
-    lat: float
-    lon: float
-    duration_hours: Optional[float] = None
-    location_name: Optional[str] = None
-    water_body: str = "saltwater"
-    fit_file_path: Optional[str] = None
-    noaa_station_id: Optional[str] = None
+class Spot:
+    name: str
+    aliases: list[str] = field(default_factory=list)
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    type: Optional[str] = None                  # surf | boat | both
+    region: Optional[str] = None
+    noaa_tide_station: Optional[str] = None
+    noaa_tide_station_name: Optional[str] = None
+    ndbc_buoy: Optional[str] = None
+    usgs_gauge: Optional[str] = None
+    confidence: Optional[str] = None            # high | medium | low
     notes: Optional[str] = None
     id: Optional[int] = None
 
 
 @dataclass
-class Catch:
-    trip_id: int
-    species: Optional[str] = None
-    caught_at: Optional[str] = None         # ISO 8601 UTC; None = time unknown
-    length_cm: Optional[float] = None
-    weight_kg: Optional[float] = None
-    kept: int = 1                           # 0 = catch-and-release
+class Trip:
+    trip_date: str                              # "YYYY-MM-DD" (local)
+    start_time: Optional[str] = None            # ISO 8601 UTC
+    end_time: Optional[str] = None              # ISO 8601 UTC
+    lat: Optional[float] = None                 # GPS optional in v2
+    lon: Optional[float] = None
+    start_local: Optional[str] = None           # ISO 8601 local (offset added on insert)
+    end_local: Optional[str] = None
+    tz: Optional[str] = None                    # IANA timezone name
+    duration_hours: Optional[float] = None
+    location_name: Optional[str] = None
+    trip_type: Optional[str] = None             # surf | boat
+    season: Optional[str] = None                # override; log_sheet derives otherwise
+    water_body: str = "saltwater"
+    bait_present: Optional[bool] = None
+    bait_type: Optional[str] = None
+    water_clarity: Optional[str] = None
     notes: Optional[str] = None
+    comments: Optional[str] = None
+    raw_text: Optional[str] = None
+    source: Optional[str] = None                # sms | telegram | xlsx | garmin | manual
+    fit_file_path: Optional[str] = None
+    noaa_station_id: Optional[str] = None
+    # Observed conditions (sheet units); observed wins over API values.
+    obs_condition: Optional[str] = None
+    obs_wind_dir: Optional[str] = None
+    obs_wind_speed_mph: Optional[float] = None
+    obs_wind_gust_mph: Optional[float] = None
+    obs_wave_height_ft: Optional[float] = None
+    obs_sea_state: Optional[str] = None
+    obs_tide: Optional[str] = None
+    obs_high_tide_time: Optional[str] = None
+    obs_high_tide_location: Optional[str] = None
+    obs_barometer_inhg: Optional[float] = None
+    obs_water_temp_f: Optional[float] = None
+    obs_air_temp_f: Optional[float] = None
+    id: Optional[int] = None
+
+
+@dataclass
+class Observation:
+    """A catch (mine or someone else's) or a fishing report."""
+    trip_id: Optional[int] = None
+    who: str = "me"                             # me | other | report
+    species: Optional[str] = None
+    qty: int = 1
+    max_weight_lb: Optional[float] = None
+    max_length_in: Optional[float] = None
+    lure: Optional[str] = None
+    lure_oz: Optional[float] = None             # lure weight in oz, as in the sheet
+    kept: Optional[int] = None
+    observed_at: Optional[str] = None           # ISO 8601 UTC; None = time unknown
+    tide_stage: Optional[str] = None
+    spot_id: Optional[int] = None
+    notes: Optional[str] = None
+    id: Optional[int] = None
+
+
+@dataclass
+class Tip:
+    text: str
+    spot_id: Optional[int] = None
+    season: Optional[str] = None
+    conditions: Optional[dict] = None           # stored as JSON
+    source: Optional[str] = None
     id: Optional[int] = None
 
 
@@ -62,4 +125,8 @@ class EnvironmentalData:
     trip_sun_phase: Optional[str] = None
     # Composite
     weather_category: Optional[str] = None
+    # v2 additions (not yet populated by fetch_env)
+    wind_gust_mps: Optional[float] = None
+    moon_illumination_pct: Optional[float] = None
+    high_tide_utc: Optional[str] = None
     id: Optional[int] = None

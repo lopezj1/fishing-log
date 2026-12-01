@@ -1,15 +1,14 @@
 .env
-data/fishing_log.db
-data/fits/
+# Private data dir: never commit real trips, spots or eval cases
+data/*
+!data/.gitkeep
 __pycache__/
 **/__pycache__/
 *.pyc
 *.pyo
 .venv/
 reports/*.csv
-
-# Private parser eval cases (real trip messages; never commit)
-data/eval/
-
-# Build artifacts
+.coverage
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
