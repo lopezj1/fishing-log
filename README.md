@@ -39,8 +39,13 @@ cp .env.example .env
 
 ```env
 # .env
-FISHING_LOG_DATA_DIR=/path/to/your/nas/fishing-log
+FISHING_LOG_DATA_DIR=/path/to/your/nas/fishing-log   # optional
+ANTHROPIC_API_KEY=sk-ant-...                          # trip parser
+TELEGRAM_BOT_TOKEN=...                                # Telegram bot (coming)
+TELEGRAM_ALLOWED_CHAT_ID=...
 ```
+
+`config.py` loads `.env` automatically; variables already set in your shell take precedence. `.env` is gitignored, so never put keys in `.env.example`.
 
 The database (`fishing_log.db`) and FIT files (`fits/`) both live under `FISHING_LOG_DATA_DIR`. If unset, defaults to `data/` inside the project root.
 
@@ -168,7 +173,7 @@ fishing-log parse "fished 6-7:30 at Example Jetty, 2 schoolies on a metal lip, l
 
 - Schema: `pipeline/parser/schema.py` (versioned; exported to `pipeline/parser/parsed_trip.schema.json`, regenerate with `uv run python -m pipeline.parser.export_schema`).
 - Context passed to the model: the sent-at time and timezone (`--tz`, default `America/New_York`), spot aliases from `$FISHING_LOG_DATA_DIR/spots.json` (optional, private), and species/lure aliases from the generic `seed/glossary.example.json` merged with an optional private `$FISHING_LOG_DATA_DIR/glossary.json` (same format; same-named entries replace the example ones). Keep personal spots and lures in the data dir, not in the repo.
-- Eval: `uv run python -m pipeline.parser.evaluation --verbose` scores field accuracy on the synthetic fixtures in `tests/eval/fixtures/` and, if present, on private cases in `$FISHING_LOG_DATA_DIR/eval/parser_cases.json` (gitignored; keep real messages there, never in the repo).
+- Eval (live API, costs a few cents; excluded from plain `pytest`, run with `pytest -m eval`): `uv run python -m pipeline.parser.evaluation --verbose` scores field accuracy on the synthetic fixtures in `tests/eval/fixtures/` and, if present, on private cases in `$FISHING_LOG_DATA_DIR/eval/parser_cases.json` (gitignored; keep real messages there, never in the repo).
 
 ### Spots
 

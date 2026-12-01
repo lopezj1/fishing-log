@@ -39,7 +39,8 @@ pipeline = ["migrations/*.sql", "migrations/*.py"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra"
+# Live API evals cost money: run them explicitly with `pytest -m eval`.
+addopts = "-ra -m 'not eval'"
 markers = ["eval: calls the live Anthropic API (skipped without credentials)"]
 
 [tool.ruff]
