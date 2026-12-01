@@ -1,0 +1,16 @@
+{
+    "results": {
+        "sunrise": "2024-06-15T09:45:03+00:00",
+        "sunset": "2024-06-16T00:26:41+00:00",
+        "solar_noon": "2024-06-15T17:05:52+00:00",
+        "day_length": 52898,
+        "civil_twilight_begin": "2024-06-15T09:14:18+00:00",
+        "civil_twilight_end": "2024-06-16T00:57:25+00:00",
+        "nautical_twilight_begin": "2024-06-15T08:35:52+00:00",
+        "nautical_twilight_end": "2024-06-16T01:35:52+00:00",
+        "astronomical_twilight_begin": "2024-06-15T07:52:39+00:00",
+        "astronomical_twilight_end": "2024-06-16T02:19:04+00:00"
+    },
+    "status": "OK",
+    "tzid": "UTC"
+}

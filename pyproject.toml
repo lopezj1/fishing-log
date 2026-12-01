@@ -24,7 +24,28 @@ include = ["pipeline*"]
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.setuptools]
 py-modules = ["cli", "config"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["data", "reports"]
+
+[tool.ruff.lint]
+# Minimal rule set: syntax errors, undefined names, and other likely bugs.
+# Tighten incrementally as the codebase is cleaned up.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Pre-existing unused imports/variables; remove these entries once cleaned up.
+"pipeline/fetch_env.py" = ["F401", "F841"]
+"pipeline/import_sheets.py" = ["F401", "F841"]
+"pipeline/models.py" = ["F401"]
