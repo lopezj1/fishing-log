@@ -49,35 +49,36 @@ TELEGRAM_ALLOWED_CHAT_ID=...
 
 The database (`fishing_log.db`) and FIT files (`fits/`) both live under `FISHING_LOG_DATA_DIR`. If unset, defaults to `data/` inside the project root.
 
-### Locations and NOAA stations
+### Settings
 
-Edit `config.py` to add your fishing spots:
+All settings are optional environment variables (set them in `.env` or your shell). `config.py` is the single place that reads them, validates them and applies defaults; a blank value means the default.
 
-```python
-# Map location names to NOAA CO-OPS station IDs
-# Find IDs at: https://tidesandcurrents.noaa.gov/stations.html
-NOAA_STATION_IDS = {
-    "Your Spot": "1234567",
-}
-
-# Map location names to (lat, lon) — required for CSV imports
-LOCATION_COORDS = {
-    "Your Spot": (38.5, -76.2),
-}
-```
-
-### Display units
-
-Also in `config.py`:
-
-```python
-DISPLAY_TEMP_UNIT   = "F"      # "C" or "F"
-DISPLAY_SPEED_UNIT  = "mph"    # "mps", "mph", or "knots"
-DISPLAY_LENGTH_UNIT = "in"     # "cm" or "in"
-DISPLAY_WEIGHT_UNIT = "lb"     # "kg" or "lb"
-```
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `FISHING_LOG_DATA_DIR` | `data/` in the repo | Database, FIT files, `spots.json`, glossary, eval cases |
+| `DEFAULT_TZ` | `America/New_York` | Timezone for trips without GPS or spot coordinates |
+| `SPOT_MATCH_RADIUS_KM` | `10` | GPS trips are linked to the nearest spot within this distance |
+| `DEFAULT_NOAA_STATION` | unset | Tide station when no spot provides one (unset: skip tides for those trips) |
+| `DISPLAY_TEMP_UNIT` | `F` | `C` or `F` |
+| `DISPLAY_SPEED_UNIT` | `mph` | `mps`, `mph` or `knots` |
+| `DISPLAY_LENGTH_UNIT` | `in` | `cm` or `in` |
+| `DISPLAY_WEIGHT_UNIT` | `lb` | `kg` or `lb` |
 
 > The database always stores SI units (°C, m/s, cm, kg). Display units only affect analysis output.
+
+### Spots and NOAA stations
+
+Your fishing spots (coordinates, aliases, NOAA tide station, buoy, gauge) live in `$FISHING_LOG_DATA_DIR/spots.json`, outside the repo; `seed/spots.example.json` shows the format with fictional spots. Load or update them with:
+
+```bash
+fishing-log spots load
+```
+
+A trip's NOAA tide station is resolved in this order:
+
+1. the `noaa_tide_station` of the trip's own spots;
+2. the station of the nearest spot within `SPOT_MATCH_RADIUS_KM` of the trip's GPS position (FIT ingest also links the trip to the nearest spot within that radius);
+3. `DEFAULT_NOAA_STATION`, if set.
 
 ## Usage
 
@@ -133,7 +134,7 @@ Prompts for species, quantity, time caught, max weight (lb), lure and lure weigh
 fishing-log import-trips trips.csv
 ```
 
-Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must be a spot name/alias in the `spots` table or a key in `config.LOCATION_COORDS`.
+Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must be a spot name or alias in the `spots` table (see [Spots and NOAA stations](#spots-and-noaa-stations)); the trip takes its coordinates and tide station from that spot.
 
 **Catches from CSV:**
 
@@ -216,7 +217,7 @@ See [docs/schema.md](docs/schema.md) for the column → source mapping.
 ```
 fishing-log/
 ├── cli.py               # CLI entry point
-├── config.py            # Locations, units, paths
+├── config.py            # Typed settings from env/.env (paths, timezone, units)
 ├── .env.example         # Environment variable template
 ├── pipeline/
 │   ├── models.py        # Spot, Trip, Observation, Tip, EnvironmentalData dataclasses
@@ -224,6 +225,7 @@ fishing-log/
 │   ├── migrations/      # Numbered schema migrations (NNNN_name.sql / .py)
 │   ├── localtime.py     # Timezone helpers
 │   ├── ingest_fit.py    # Garmin FIT file decoder
+│   ├── stations.py      # Spot-based NOAA tide station lookup
 │   ├── fetch_env.py     # External API calls (weather, tides, solar)
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
