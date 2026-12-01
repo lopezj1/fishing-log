@@ -64,6 +64,11 @@ class Trip:
     obs_barometer_inhg: Optional[float] = None
     obs_water_temp_f: Optional[float] = None
     obs_air_temp_f: Optional[float] = None
+    obs_moon_illumination_pct: Optional[float] = None   # migration 0005
+    obs_moon_phase: Optional[str] = None                # e.g. 'waxing gibbous'
+    # Importer bookkeeping (migration 0005)
+    source_key: Optional[str] = None            # stable source-row identity
+    import_flags: Optional[str] = None          # JSON list of repairs/ambiguities
     id: Optional[int] = None
 
 
