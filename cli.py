@@ -9,7 +9,7 @@ Usage:
   python cli.py import-trips <csv_file>
   python cli.py import-catches <csv_file>
   python cli.py enrich <trip_id>
-  python cli.py enrich --all
+  python cli.py enrich --all [--refresh]
   python cli.py analyze
   python cli.py analyze --by <dimension>
   python cli.py parse "<text>" [--sent-at ISO]
@@ -74,9 +74,10 @@ def cmd_enrich(args):
     from pipeline.fetch_env import enrich_trip
 
     if args.all:
-        trips = db.get_trips_missing_env()
+        trips = db.get_trips_missing_env(refresh=args.refresh)
         if not trips:
-            print("All trips already have environmental data.")
+            print("All trips already have environmental data "
+                  "(use --refresh to recompute).")
             return
         print(f"Enriching {len(trips)} trip(s)...")
         success = 0
@@ -85,7 +86,9 @@ def cmd_enrich(args):
                 success += 1
         print(f"Done. {success}/{len(trips)} enriched successfully.")
     elif args.trip_id is not None:
-        enrich_trip(args.trip_id)
+        # A single trip is always (re)computed; --refresh is implied.
+        if not enrich_trip(args.trip_id):
+            sys.exit(1)
     else:
         print("ERROR: Provide a trip_id or --all")
         sys.exit(1)
@@ -205,6 +208,11 @@ def main():
     p_enrich = sub.add_parser("enrich", help="Fetch environmental data for trip(s)")
     p_enrich.add_argument("trip_id", nargs="?", type=int, help="Trip ID")
     p_enrich.add_argument("--all", action="store_true", help="Enrich all trips missing env data")
+    p_enrich.add_argument(
+        "--refresh",
+        action="store_true",
+        help="With --all, also recompute trips that already have env data",
+    )
 
     # analyze
     p_analyze = sub.add_parser("analyze", help="Print catch rate pattern analysis")

@@ -11,13 +11,15 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, NamedTuple, Optional
 
 import config
 from pipeline.localtime import local_to_utc, localize, resolve_tz, utc_to_local
 from pipeline.models import (
-    CONFIDENCE_LEVELS, SPOT_TYPES, EnvironmentalData, Observation, Spot, Tip, Trip,
+    CONFIDENCE_LEVELS, SPOT_TYPES, ConditionSnapshot, EnvironmentalData, Observation, Spot,
+    Tip, Trip,
 )
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -413,14 +415,18 @@ def get_trip(trip_id: int, db_path: Optional[Path] = None) -> Optional[dict]:
     return _trip_dict(row) if row else None
 
 
-def get_trips_missing_env(db_path: Optional[Path] = None) -> list[dict]:
-    """Trips without environmental data that have a usable location and times."""
+def get_trips_missing_env(db_path: Optional[Path] = None,
+                          refresh: bool = False) -> list[dict]:
+    """Trips without environmental data that have a usable location and times.
+
+    With ``refresh``, trips that already have data are included too.
+    """
     with connect(db_path) as conn:
         rows = conn.execute(
             _TRIP_SELECT + """
             LEFT JOIN environmental_data e ON e.trip_id = t.id
-            WHERE e.id IS NULL
-            ORDER BY t.trip_date"""
+            WHERE e.id IS NULL OR ?
+            ORDER BY t.trip_date, t.id""", (int(refresh),)
         ).fetchall()
     trips = [_trip_dict(r) for r in rows]
     return [t for t in trips
@@ -559,6 +565,92 @@ def upsert_env(env: EnvironmentalData, db_path: Optional[Path] = None) -> None:
         )
 
 
+def get_env(trip_id: int, db_path: Optional[Path] = None) -> Optional[dict]:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM environmental_data WHERE trip_id=?",
+                           (trip_id,)).fetchone()
+    return dict(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Hourly condition snapshots
+# ---------------------------------------------------------------------------
+
+_SNAP_COLS = [f.name for f in dataclasses.fields(ConditionSnapshot) if f.name != "id"]
+
+
+def replace_condition_snapshots(trip_id: int, snapshots: list[ConditionSnapshot],
+                                db_path: Optional[Path] = None) -> None:
+    """Replace all hourly snapshots of a trip."""
+    cols = ", ".join(_SNAP_COLS)
+    marks = ", ".join(f":{k}" for k in _SNAP_COLS)
+    with connect(db_path) as conn:
+        conn.execute("DELETE FROM condition_snapshots WHERE trip_id=?", (trip_id,))
+        conn.executemany(
+            f"INSERT INTO condition_snapshots ({cols}) VALUES ({marks})",
+            [{k: getattr(s, k) for k in _SNAP_COLS} | {"trip_id": trip_id}
+             for s in snapshots],
+        )
+
+
+def get_condition_snapshots(trip_id: int, db_path: Optional[Path] = None
+                            ) -> list[ConditionSnapshot]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM condition_snapshots WHERE trip_id=? ORDER BY ts",
+                            (trip_id,)).fetchall()
+    return [ConditionSnapshot(id=r["id"], **{k: r[k] for k in _SNAP_COLS}) for r in rows]
+
+
+def _as_utc(value: Any) -> datetime:
+    dt = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def conditions_at(trip_id: int, at: Any, db_path: Optional[Path] = None,
+                  max_gap: timedelta = timedelta(minutes=90)
+                  ) -> Optional[ConditionSnapshot]:
+    """The trip's hourly snapshot nearest to ``at`` (datetime or ISO string,
+    naive = UTC), e.g. a catch's ``observed_at``. None if there is no
+    snapshot within ``max_gap``."""
+    target = _as_utc(at)
+    best = min(get_condition_snapshots(trip_id, db_path),
+               key=lambda s: abs(_as_utc(s.ts) - target), default=None)
+    if best is None or abs(_as_utc(best.ts) - target) > max_gap:
+        return None
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Observation tide stages
+# ---------------------------------------------------------------------------
+
+def observations_missing_tide_stage(trip_id: int, db_path: Optional[Path] = None
+                                    ) -> list[tuple[int, str]]:
+    """(id, observed_at) of the trip's observations with a time but no stage."""
+    with connect(db_path) as conn:
+        return [(r[0], r[1]) for r in conn.execute(
+            "SELECT id, observed_at FROM observations WHERE trip_id=? "
+            "AND observed_at IS NOT NULL AND (tide_stage IS NULL OR tide_stage = '') "
+            "ORDER BY id", (trip_id,))]
+
+
+def set_observation_tide_stages(stages: dict[int, str],
+                                db_path: Optional[Path] = None) -> None:
+    with connect(db_path) as conn:
+        conn.executemany("UPDATE observations SET tide_stage=? WHERE id=?",
+                         [(stage, obs_id) for obs_id, stage in stages.items()])
+
+
+def tide_station_name(station_id: str, db_path: Optional[Path] = None) -> Optional[str]:
+    """A station name known from the spots gazetteer, if any."""
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT noaa_tide_station_name FROM spots WHERE noaa_tide_station=? "
+            "AND noaa_tide_station_name IS NOT NULL AND noaa_tide_station_name != '' "
+            "ORDER BY id LIMIT 1", (station_id,)).fetchone()
+    return row[0] if row else None
+
+
 class EffectiveValue(NamedTuple):
     value: Any
     source: Optional[str]       # "observed" | "api" | None
@@ -577,16 +669,17 @@ def _conv(factor: float, digits: int, offset: float = 0.0):
     return lambda v: round(v * factor + offset, digits)
 
 
-# name -> (observed trips column, API environmental_data column, API->sheet unit converter)
-# Keep in sync with the trip_conditions view (migrations/0002_schema_v2.sql).
-CONDITION_FIELDS: dict[str, tuple[Optional[str], Optional[str], Any]] = {
-    "condition":       ("obs_condition", "weather_category", None),
+# name -> (observed trips column, API environmental_data column(s), API->sheet unit
+# converter). A tuple of API columns means "first non-NULL".
+# Keep in sync with the trip_conditions view (migrations/0004_enrichment.sql).
+CONDITION_FIELDS: dict[str, tuple[Optional[str], Any, Any]] = {
+    "condition":       ("obs_condition", ("weather_condition", "weather_category"), None),
     "wind_direction":  ("obs_wind_dir", "wind_cardinal", None),
     "wind_speed_mph":  ("obs_wind_speed_mph", "wind_speed_mps", _conv(2.23694, 1)),
     "wind_gust_mph":   ("obs_wind_gust_mph", "wind_gust_mps", _conv(2.23694, 1)),
     "wave_height_ft":  ("obs_wave_height_ft", "wave_height_m", _conv(3.28084, 1)),
     "sea_state":       ("obs_sea_state", None, None),
-    "tide":            ("obs_tide", "tide_phase", None),
+    "tide":            ("obs_tide", ("tide_stage", "tide_phase"), None),
     "barometer_inhg":  ("obs_barometer_inhg", "pressure_msl_hpa", _conv(0.02953, 2)),
     "water_temp_f":    ("obs_water_temp_f", "water_temp_c", _conv(1.8, 1, 32)),
     "air_temp_f":      ("obs_air_temp_f", "air_temp_c", _conv(1.8, 1, 32)),
@@ -605,8 +698,14 @@ def effective_conditions(trip_id: int, db_path: Optional[Path] = None
     if trip is None:
         return {}
     out = {}
-    for name, (obs_col, api_col, conv) in CONDITION_FIELDS.items():
-        api = env[api_col] if (env is not None and api_col) else None
+    for name, (obs_col, api_cols, conv) in CONDITION_FIELDS.items():
+        if isinstance(api_cols, str):
+            api_cols = (api_cols,)
+        api = None
+        for col in (api_cols or ()) if env is not None else ():
+            if env[col] is not None:
+                api = env[col]
+                break
         if api is not None and conv is not None:
             api = conv(api)
         out[name] = effective_value(trip[obs_col] if obs_col else None, api)
