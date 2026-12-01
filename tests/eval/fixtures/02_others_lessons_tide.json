@@ -1,0 +1,54 @@
+{
+  "id": "02_others_lessons_tide",
+  "description": "PM times from sent-at; per-catch tide stage; two reports of OTHER anglers; a lesson; bait behavior.",
+  "text": "Overcast, glassy water. Had 4 stripers 10-11:30 at test bridge, all on the outgoing, black needlefish with a dead slow retrieve. Guy next to me had a few before I got there. Next time get there an hour earlier. Spearing getting pushed against the pilings at low. A kayaker under the span landed a nice one around 11.",
+  "sent_at": "2025-09-14T23:55:00-04:00",
+  "expected": {
+    "message_kind": "trip_report",
+    "trip": {
+      "date": "2025-09-14",
+      "start_time": "22:00",
+      "end_time": "23:30",
+      "spot_name": "Test Bridge"
+    },
+    "_total_catch_qty": 4,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 4,
+        "lure": "Needlefish",
+        "lure_color": "black",
+        "tide_stage": "outgoing"
+      }
+    ],
+    "observed_conditions": {
+      "sea_state": "calm",
+      "sky": {
+        "$contains": "overcast"
+      }
+    },
+    "bait": {
+      "present": true,
+      "type": {
+        "$contains": "spearing"
+      },
+      "behavior": {
+        "$contains": "push"
+      },
+      "tide_stage": "low"
+    },
+    "technique": {
+      "retrieve": {
+        "$contains": "slow"
+      }
+    },
+    "others": {
+      "$min_len": 2
+    },
+    "lessons": {
+      "$some": {
+        "$contains": "earlier"
+      }
+    }
+  }
+}

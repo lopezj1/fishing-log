@@ -1,0 +1,33 @@
+{
+  "id": "11_dawn_blitz",
+  "description": "Dawn cue; blitz; bluefish damaged plugs but were not landed (not a catch).",
+  "text": "Dawn patrol 5:15-6:45 placeholder pier. Blitz on bunker at first light, 8 bass on a white spook then it shut off. Blues chopped up two of my plugs.",
+  "sent_at": "2025-09-27T07:30:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-09-27",
+      "start_time": "05:15",
+      "end_time": "06:45",
+      "spot_name": "Placeholder Pier",
+      "trip_type": "surf"
+    },
+    "_total_catch_qty": 8,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 8,
+        "lure": "Spook",
+        "lure_color": "white"
+      }
+    ],
+    "bait": {
+      "present": true,
+      "type": {
+        "$contains": "bunker"
+      }
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}

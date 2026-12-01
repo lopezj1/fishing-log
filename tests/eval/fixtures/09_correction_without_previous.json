@@ -1,0 +1,18 @@
+{
+  "id": "09_correction_without_previous",
+  "description": "Correction with no previous message available: only the corrected field, no invented catches.",
+  "text": "Actually that last one was Demo Beach not Test Cove",
+  "sent_at": "2025-08-30T20:10:00-04:00",
+  "expected": {
+    "message_kind": "correction",
+    "trip": {
+      "spot_raw": {
+        "$contains": "demo"
+      },
+      "spot_name": "Demo Beach"
+    },
+    "my_catches": {
+      "$len": 0
+    }
+  }
+}

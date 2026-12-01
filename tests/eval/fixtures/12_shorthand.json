@@ -1,0 +1,30 @@
+{
+  "id": "12_shorthand",
+  "description": "Heavy shorthand: evening times from sent-at, lure slang (kmaster), wind 20+, water temp.",
+  "text": "demo 7-9 2 blues on kmaster, lost a bigger one at the beach. NW 20+ and cold, water 52",
+  "sent_at": "2025-10-25T21:30:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-10-25",
+      "start_time": "19:00",
+      "end_time": "21:00",
+      "spot_name": "Demo Beach"
+    },
+    "_total_catch_qty": 2,
+    "my_catches": [
+      {
+        "species": "Bluefish",
+        "qty": 2,
+        "lure": "Kastmaster"
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "NW",
+      "wind_speed_mph": {
+        "$approx": 20,
+        "tol": 5
+      },
+      "water_temp_f": 52
+    }
+  }
+}

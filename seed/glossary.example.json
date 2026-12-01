@@ -1,0 +1,38 @@
+{
+  "_comment": "Generic glossary for the trip parser. Put personal additions (favorite lures, local slang) in $FISHING_LOG_DATA_DIR/glossary.json, same format; entries there replace same-named ones here. Keys starting with _ are ignored.",
+  "species": [
+    {"name": "Striped Bass", "aliases": ["striper", "stripers", "bass", "linesider", "schoolie", "schoolies", "rockfish"]},
+    {"name": "Bluefish", "aliases": ["blue", "blues", "chopper", "snapper blue"]},
+    {"name": "Summer Flounder", "aliases": ["fluke", "flounder"]},
+    {"name": "Black Sea Bass", "aliases": ["sea bass", "bsb"]},
+    {"name": "Weakfish", "aliases": ["weakie", "weakies"]},
+    {"name": "Tautog", "aliases": ["tog", "blackfish"]},
+    {"name": "Scup", "aliases": ["porgy", "porgies"]},
+    {"name": "False Albacore", "aliases": ["albie", "albies", "little tunny"]},
+    {"name": "Atlantic Bonito", "aliases": ["bonito"]}
+  ],
+  "lures": [
+    {"name": "Popper", "aliases": ["popper", "pencil popper"], "description": "topwater popper"},
+    {"name": "Spook", "aliases": ["spook", "walk the dog"], "description": "topwater walking plug"},
+    {"name": "Bucktail", "aliases": ["bucktail", "bucktail jig"], "description": "bucktail jig, often tipped with a trailer"},
+    {"name": "Darter", "aliases": ["darter"], "description": "subsurface darting plug"},
+    {"name": "Needlefish", "aliases": ["needle", "needlefish"], "description": "slender subsurface plug"},
+    {"name": "Metal Lip", "aliases": ["metal lip", "metal lip swimmer"], "description": "wobbling surface swimmer"},
+    {"name": "Kastmaster", "aliases": ["kastmaster", "kmaster"], "description": "casting spoon"},
+    {"name": "Daiwa SP Minnow", "aliases": ["sp minnow"], "description": "shallow-diving minnow plug"},
+    {"name": "Paddle Tail Swimbait", "aliases": ["paddle tail", "swimbait", "shad"], "description": "generic soft-plastic paddle tail"},
+    {"name": "Gulp", "aliases": ["gulp"], "description": "scented soft plastic, often a bucktail trailer"},
+    {"name": "Bunker Spoon", "aliases": ["bunker spoon", "bunker spoons"], "description": "large trolling spoon"},
+    {"name": "Umbrella Rig", "aliases": ["umbrella rig", "u-rig"], "description": "multi-arm trolling rig"},
+    {"name": "Clam", "aliases": ["clam", "clams"], "description": "natural bait"},
+    {"name": "Live Eel", "aliases": ["eel", "live eel"], "description": "live bait"}
+  ],
+  "terms": {
+    "bunker": "Atlantic menhaden (baitfish)",
+    "peanuts": "young-of-year menhaden",
+    "sand eels": "sand lance (baitfish)",
+    "spearing": "silversides (baitfish)",
+    "blitz": "fish feeding aggressively on the surface",
+    "skunk": "caught nothing"
+  }
+}

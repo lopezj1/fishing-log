@@ -12,6 +12,7 @@ Usage:
   python cli.py enrich --all
   python cli.py analyze
   python cli.py analyze --by <dimension>
+  python cli.py parse "<text>" [--sent-at ISO]
   python cli.py db migrate
   python cli.py spots load [path]
   python cli.py spots find <name-or-alias>
@@ -116,6 +117,24 @@ def cmd_analyze(args):
             print_pattern_summary(dim)
 
 
+def cmd_parse(args):
+    import json
+    import anthropic
+    from pipeline.parser import ParserError, parse_message
+
+    try:
+        parsed = parse_message(
+            args.text,
+            sent_at=args.sent_at,
+            tz=args.tz,
+            previous_message=args.previous,
+        )
+    except (ParserError, anthropic.AnthropicError, ValueError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(parsed.model_dump(mode="json"), indent=2))
+
+
 def cmd_db(args):
     if args.db_command == "migrate":
         before, after = db.migrate(verbose=True)
@@ -200,6 +219,19 @@ def main():
         help="Export summary to CSV in reports/",
     )
 
+    # parse
+    p_parse = sub.add_parser(
+        "parse", help="Parse a free-text trip message with Claude and print the structured JSON"
+    )
+    p_parse.add_argument("text", help="Trip message text (quote it)")
+    p_parse.add_argument(
+        "--sent-at",
+        help="When the message was sent (ISO 8601; naive = local --tz). Default: now",
+    )
+    p_parse.add_argument("--tz", default="America/New_York", help="Local timezone")
+    p_parse.add_argument("--previous", help="Earlier message this one corrects")
+
+
     # db
     p_db = sub.add_parser("db", help="Database maintenance")
     db_sub = p_db.add_subparsers(dest="db_command", required=True)
@@ -229,6 +261,7 @@ def main():
         "import-catches": cmd_import_catches,
         "enrich": cmd_enrich,
         "analyze": cmd_analyze,
+        "parse": cmd_parse,
         "db": cmd_db,
         "spots": cmd_spots,
     }

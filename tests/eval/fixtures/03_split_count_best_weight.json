@@ -1,0 +1,50 @@
+{
+  "id": "03_split_count_best_weight",
+  "description": "Split count summed (3 + 2 = 5), 'best one' weight, paddle tail glossary, no times, fog/rain, technique feel.",
+  "text": "Mock pt today. Thick fog and drizzle, SW 15, heavy surf. Paddle tail on a 1oz jighead. Had 3 at the start of the outgoing and another 2 an hour later, best one 12lb. Lots of short strikes on the tail. Next time bring a heavier jighead for the current.",
+  "sent_at": "2025-06-02T20:15:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-06-02",
+      "start_time": null,
+      "end_time": null,
+      "spot_name": "Mock Point"
+    },
+    "_total_catch_qty": 5,
+    "my_catches": [
+      {
+        "species": {
+          "$any": [
+            "Striped Bass",
+            "Unknown"
+          ]
+        },
+        "max_weight_lb": 12,
+        "lure": "Paddle Tail Swimbait",
+        "lure_oz": 1
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "SW",
+      "wind_speed_mph": 15,
+      "sea_state": "rough",
+      "fog": true,
+      "rain": true
+    },
+    "technique": {
+      "notes": {
+        "$some": {
+          "$contains": "short strike"
+        }
+      }
+    },
+    "lessons": {
+      "$some": {
+        "$contains": "heavier"
+      }
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}

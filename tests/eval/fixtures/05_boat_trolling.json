@@ -1,0 +1,53 @@
+{
+  "id": "05_boat_trolling",
+  "description": "Boat trip trolling: two species, weights, released, water temp, bait pods.",
+  "text": "Out on Capt Dave's boat 6am-noon trolling bunker spoons off the shoals. 4 bass 28-36 lbs all released, 2 blues ~8lb on the umbrella rig. Water 58. Bunker pods everywhere getting pushed.",
+  "sent_at": "2025-11-02T13:15:00-05:00",
+  "expected": {
+    "trip": {
+      "date": "2025-11-02",
+      "start_time": "06:00",
+      "end_time": "12:00",
+      "spot_name": "Fictional Shoals",
+      "trip_type": "boat"
+    },
+    "_total_catch_qty": 6,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 4,
+        "max_weight_lb": 36,
+        "kept": false,
+        "lure": "Bunker Spoon"
+      },
+      {
+        "species": "Bluefish",
+        "qty": 2,
+        "max_weight_lb": {
+          "$approx": 8,
+          "tol": 1
+        },
+        "lure": "Umbrella Rig"
+      }
+    ],
+    "observed_conditions": {
+      "water_temp_f": 58
+    },
+    "technique": {
+      "methods": {
+        "$some": {
+          "$contains": "troll"
+        }
+      }
+    },
+    "bait": {
+      "present": true,
+      "type": {
+        "$contains": "bunker"
+      },
+      "behavior": {
+        "$contains": "push"
+      }
+    }
+  }
+}
