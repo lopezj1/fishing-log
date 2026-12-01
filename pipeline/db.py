@@ -141,7 +141,7 @@ def _split_sql(script: str) -> list[str]:
                 stmts.append(buf)
             buf = ""
     if buf.strip() and not all(
-        l.strip().startswith("--") or not l.strip() for l in buf.splitlines()
+        line.strip().startswith("--") or not line.strip() for line in buf.splitlines()
     ):
         raise ValueError(f"Incomplete SQL statement at end of migration: {buf[:80]!r}")
     return stmts
