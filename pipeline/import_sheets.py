@@ -6,12 +6,10 @@ run `enrich --all` afterwards to backfill environmental data via APIs.
 """
 
 import csv
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 from pipeline import db
 from pipeline.ingest_fit import _nearest_station
@@ -55,7 +53,8 @@ def import_trips_csv(csv_path: Path) -> list[int]:
 
     Expected columns (order doesn't matter, header required):
       date            YYYY-MM-DD (required)
-      location_name   Must match a key in config.LOCATION_COORDS (required)
+      location_name   A spot name/alias from the spots table, or a key in
+                      config.LOCATION_COORDS (required)
       start_time      HH:MM local (optional)
       end_time        HH:MM local (optional)
       duration_hours  Float; computed from start/end if blank (optional)
@@ -77,11 +76,14 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 print(f"  Row {i}: SKIPPED — missing date or location_name")
                 continue
 
+            spot = db.find_spot(location_name)
             coords = config.LOCATION_COORDS.get(location_name)
+            if coords is None and spot is not None and spot.lat is not None:
+                coords = (spot.lat, spot.lon)
             if coords is None:
                 print(
                     f"  Row {i}: SKIPPED — location '{location_name}' not found in "
-                    "config.LOCATION_COORDS"
+                    "spots or config.LOCATION_COORDS"
                 )
                 continue
 
@@ -132,7 +134,7 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 except Exception:
                     pass
 
-            noaa_station = _nearest_station(lat, lon)
+            noaa_station = (spot.noaa_tide_station if spot else None) or _nearest_station(lat, lon)
             water_body = row.get("water_body", "").strip() or "saltwater"
             notes = row.get("notes", "").strip() or None
 
@@ -147,9 +149,11 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 water_body=water_body,
                 noaa_station_id=noaa_station,
                 notes=notes,
+                tz=tz_str,
+                source="xlsx",
             )
 
-            trip_id = db.insert_trip(trip)
+            trip_id = db.insert_trip(trip, spot_ids=[spot.id] if spot else None)
             inserted_ids.append(trip_id)
             dur_str = f"{duration_hours:.2f}h" if duration_hours is not None else "duration unknown"
             print(f"  Row {i}: IMPORTED trip_id={trip_id} — {trip_date} @ {location_name} ({dur_str})")

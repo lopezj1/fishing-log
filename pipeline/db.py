@@ -1,231 +1,633 @@
-"""Database schema creation and upsert helpers."""
+"""Database access: connections, migrations and CRUD helpers (schema v2).
 
+Every helper takes an optional ``db_path``; when omitted, ``config.DB_PATH``
+is read at call time (so tests and the CLI can point it elsewhere).
+"""
+
+import dataclasses
+import difflib
+import importlib.util
+import json
+import re
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Iterator, NamedTuple, Optional
 
-import sys
-sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
-from pipeline.models import Trip, Catch, EnvironmentalData
+from pipeline.localtime import local_to_utc, localize, resolve_tz, utc_to_local
+from pipeline.models import (
+    CONFIDENCE_LEVELS, SPOT_TYPES, EnvironmentalData, Observation, Spot, Tip, Trip,
+)
+
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+_MIGRATION_RE = re.compile(r"^(\d{4})_[\w-]+\.(sql|py)$")
 
 
-def get_conn(db_path: Path = config.DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
+def _path(db_path: Optional[Path]) -> Path:
+    return Path(db_path) if db_path is not None else Path(config.DB_PATH)
+
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+
+def get_conn(db_path: Optional[Path] = None) -> sqlite3.Connection:
+    """Open a raw connection. Prefer ``connect()``, which also closes it."""
+    conn = sqlite3.connect(_path(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def init_db(db_path: Path = config.DB_PATH) -> None:
-    """Create all tables if they don't exist."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+@contextmanager
+def connect(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+    """Connection context manager: commits on success, rolls back on error,
+    and always closes."""
     conn = get_conn(db_path)
-    with conn:
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS trips (
-                id              INTEGER PRIMARY KEY,
-                trip_date       TEXT NOT NULL,
-                start_time      TEXT NOT NULL,
-                end_time        TEXT NOT NULL,
-                duration_hours  REAL,
-                lat             REAL NOT NULL,
-                lon             REAL NOT NULL,
-                location_name   TEXT,
-                water_body      TEXT DEFAULT 'saltwater',
-                fit_file_path   TEXT,
-                noaa_station_id TEXT,
-                notes           TEXT,
-                created_at      TEXT DEFAULT (datetime('now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS catches (
-                id          INTEGER PRIMARY KEY,
-                trip_id     INTEGER NOT NULL REFERENCES trips(id),
-                caught_at   TEXT,
-                species     TEXT,
-                length_cm   REAL,
-                weight_kg   REAL,
-                kept        INTEGER DEFAULT 1,
-                notes       TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS environmental_data (
-                id                  INTEGER PRIMARY KEY,
-                trip_id             INTEGER NOT NULL UNIQUE REFERENCES trips(id),
-                wind_speed_mps      REAL,
-                wind_direction_deg  INTEGER,
-                wind_cardinal       TEXT,
-                air_temp_c          REAL,
-                cloudcover_pct      INTEGER,
-                precipitation_mm    REAL,
-                pressure_msl_hpa    REAL,
-                pressure_3h_before  REAL,
-                pressure_trend      TEXT,
-                water_temp_c        REAL,
-                wave_height_m       REAL,
-                tide_station_id     TEXT,
-                tide_phase          TEXT,
-                mins_to_next_high   INTEGER,
-                mins_to_next_low    INTEGER,
-                tide_type           TEXT,
-                sunrise_utc         TEXT,
-                sunset_utc          TEXT,
-                solar_noon_utc      TEXT,
-                trip_sun_phase      TEXT,
-                weather_category    TEXT,
-                fetched_at          TEXT DEFAULT (datetime('now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS gps_track (
-                id         INTEGER PRIMARY KEY,
-                trip_id    INTEGER NOT NULL REFERENCES trips(id),
-                ts         TEXT NOT NULL,
-                lat        REAL,
-                lon        REAL,
-                altitude_m REAL,
-                speed_mps  REAL
-            );
-        """)
-    conn.close()
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
-def insert_trip(trip: Trip, db_path: Path = config.DB_PATH) -> int:
-    """Insert a trip row and return the new row id."""
-    conn = get_conn(db_path)
-    with conn:
-        cur = conn.execute(
-            """INSERT INTO trips
-               (trip_date, start_time, end_time, duration_hours, lat, lon,
-                location_name, water_body, fit_file_path, noaa_station_id, notes)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-            (trip.trip_date, trip.start_time, trip.end_time, trip.duration_hours,
-             trip.lat, trip.lon, trip.location_name, trip.water_body,
-             trip.fit_file_path, trip.noaa_station_id, trip.notes),
+# ---------------------------------------------------------------------------
+# Migrations
+# ---------------------------------------------------------------------------
+
+def list_migrations() -> list[tuple[int, Path]]:
+    """Numbered migration files (NNNN_name.sql / NNNN_name.py), in order."""
+    found = []
+    for p in MIGRATIONS_DIR.iterdir():
+        m = _MIGRATION_RE.match(p.name)
+        if m:
+            found.append((int(m.group(1)), p))
+    found.sort()
+    versions = [v for v, _ in found]
+    if len(set(versions)) != len(versions):
+        raise RuntimeError(f"Duplicate migration numbers in {MIGRATIONS_DIR}")
+    return found
+
+
+def latest_version() -> int:
+    migrations = list_migrations()
+    return migrations[-1][0] if migrations else 0
+
+
+def schema_version(db_path: Optional[Path] = None) -> int:
+    with connect(db_path) as conn:
+        return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _run_py_migration(conn: sqlite3.Connection, path: Path) -> None:
+    spec = importlib.util.spec_from_file_location(f"_migration_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.migrate(conn)
+
+
+def migrate(db_path: Optional[Path] = None, verbose: bool = False) -> tuple[int, int]:
+    """Apply pending migrations in order. Returns (from_version, to_version).
+
+    Each migration runs in its own transaction together with the
+    ``PRAGMA user_version`` bump, so a failure leaves the DB at the last
+    good version. Foreign keys are disabled while migrating (SQLite table
+    rebuilds require it) and checked before each commit.
+    """
+    path = _path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, isolation_level=None)  # manual transactions
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        start = current = conn.execute("PRAGMA user_version").fetchone()[0]
+        for version, mig in list_migrations():
+            if version <= current:
+                continue
+            if verbose:
+                print(f"  applying {mig.name}")
+            conn.execute("BEGIN")
+            try:
+                if mig.suffix == ".sql":
+                    # executescript() would COMMIT first; run statements one by one.
+                    for stmt in _split_sql(mig.read_text()):
+                        conn.execute(stmt)
+                else:
+                    _run_py_migration(conn, mig)
+                bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+                if bad:
+                    raise RuntimeError(f"{mig.name}: foreign key violations {bad[:5]}")
+                conn.execute(f"PRAGMA user_version = {version}")
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            current = version
+        return start, current
+    finally:
+        conn.close()
+
+
+def _split_sql(script: str) -> list[str]:
+    """Split a SQL script into complete statements (handles triggers/strings)."""
+    stmts, buf = [], ""
+    for line in script.splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            if buf.strip():
+                stmts.append(buf)
+            buf = ""
+    if buf.strip() and not all(
+        l.strip().startswith("--") or not l.strip() for l in buf.splitlines()
+    ):
+        raise ValueError(f"Incomplete SQL statement at end of migration: {buf[:80]!r}")
+    return stmts
+
+
+def init_db(db_path: Optional[Path] = None) -> None:
+    """Create the database if needed and bring it to the latest schema."""
+    migrate(db_path)
+
+
+# ---------------------------------------------------------------------------
+# Spots
+# ---------------------------------------------------------------------------
+
+_SPOT_COLS = [f.name for f in dataclasses.fields(Spot) if f.name not in ("id", "aliases")]
+
+
+def _norm(text: str) -> str:
+    """Lowercase and drop everything but letters/digits ('SH-Rip ' -> 'shrip')."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _clean_choice(value: Optional[str], allowed: tuple[str, ...], label: str,
+                  spot_name: str) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    v = str(value).strip().lower()
+    if v not in allowed:
+        print(f"  WARNING: spot '{spot_name}': invalid {label} '{value}', storing NULL")
+        return None
+    return v
+
+
+def upsert_spot(spot: Spot, db_path: Optional[Path] = None,
+                conn: Optional[sqlite3.Connection] = None) -> int:
+    """Insert or update a spot by name (case-insensitive); replaces its aliases."""
+    if conn is None:
+        with connect(db_path) as c:
+            return upsert_spot(spot, conn=c)
+    values = {k: getattr(spot, k) for k in _SPOT_COLS}
+    values["type"] = _clean_choice(spot.type, SPOT_TYPES, "type", spot.name)
+    values["confidence"] = _clean_choice(spot.confidence, CONFIDENCE_LEVELS,
+                                         "confidence", spot.name)
+    cols = ", ".join(_SPOT_COLS)
+    marks = ", ".join(f":{k}" for k in _SPOT_COLS)
+    updates = ", ".join(f"{k}=excluded.{k}" for k in _SPOT_COLS if k != "name")
+    conn.execute(
+        f"""INSERT INTO spots ({cols}) VALUES ({marks})
+            ON CONFLICT(name) DO UPDATE SET {updates}, updated_at=datetime('now')""",
+        values,
+    )
+    spot_id = conn.execute("SELECT id FROM spots WHERE name=?", (spot.name,)).fetchone()[0]
+    conn.execute("DELETE FROM spot_aliases WHERE spot_id=?", (spot_id,))
+    for alias in spot.aliases or []:
+        alias = str(alias).strip()
+        if alias:
+            conn.execute(
+                "INSERT OR IGNORE INTO spot_aliases (spot_id, alias) VALUES (?, ?)",
+                (spot_id, alias),
+            )
+    return spot_id
+
+
+def add_spot_alias(spot_id: int, alias: str, db_path: Optional[Path] = None) -> None:
+    with connect(db_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO spot_aliases (spot_id, alias) VALUES (?, ?)",
+                     (spot_id, alias.strip()))
+
+
+def _spot_from_row(conn: sqlite3.Connection, row: sqlite3.Row) -> Spot:
+    aliases = [r[0] for r in conn.execute(
+        "SELECT alias FROM spot_aliases WHERE spot_id=? ORDER BY id", (row["id"],))]
+    return Spot(id=row["id"], aliases=aliases, **{k: row[k] for k in _SPOT_COLS})
+
+
+def get_spot(spot_id: int, db_path: Optional[Path] = None) -> Optional[Spot]:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM spots WHERE id=?", (spot_id,)).fetchone()
+        return _spot_from_row(conn, row) if row else None
+
+
+def list_spots(db_path: Optional[Path] = None) -> list[Spot]:
+    with connect(db_path) as conn:
+        rows = conn.execute("SELECT * FROM spots ORDER BY name").fetchall()
+        return [_spot_from_row(conn, r) for r in rows]
+
+
+def delete_spot(spot_id: int, db_path: Optional[Path] = None) -> bool:
+    with connect(db_path) as conn:
+        return conn.execute("DELETE FROM spots WHERE id=?", (spot_id,)).rowcount > 0
+
+
+def find_spot(query: str, db_path: Optional[Path] = None,
+              cutoff: float = 0.8) -> Optional[Spot]:
+    """Look up a spot by name or alias.
+
+    Order: exact name, exact alias (both case-insensitive), then a
+    punctuation/space-insensitive match, then the closest fuzzy match
+    (difflib ratio >= cutoff) over all names and aliases.
+    """
+    q = (query or "").strip()
+    if not q:
+        return None
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM spots WHERE name=?", (q,)).fetchone()
+        if row is None:
+            row = conn.execute(
+                """SELECT s.* FROM spot_aliases a JOIN spots s ON s.id = a.spot_id
+                   WHERE a.alias=? ORDER BY s.id LIMIT 1""", (q,)).fetchone()
+        if row is None:
+            candidates: dict[str, int] = {}
+            for spot_id, label in conn.execute(
+                "SELECT id, name FROM spots UNION ALL "
+                "SELECT spot_id, alias FROM spot_aliases ORDER BY 1"
+            ):
+                candidates.setdefault(_norm(label), spot_id)
+            nq = _norm(q)
+            match = nq if nq in candidates else None
+            if match is None and nq:
+                close = difflib.get_close_matches(nq, candidates.keys(), n=1, cutoff=cutoff)
+                match = close[0] if close else None
+            if match is not None:
+                row = conn.execute("SELECT * FROM spots WHERE id=?",
+                                   (candidates[match],)).fetchone()
+        return _spot_from_row(conn, row) if row else None
+
+
+def resolve_spots(cell: str, db_path: Optional[Path] = None
+                  ) -> tuple[list[Spot], list[str]]:
+    """Resolve a comma-separated Spot cell. Returns (spots, unmatched names)."""
+    spots, unmatched = [], []
+    for part in (cell or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        spot = find_spot(part, db_path)
+        if spot is None:
+            unmatched.append(part)
+        elif spot.id not in {s.id for s in spots}:
+            spots.append(spot)
+    return spots, unmatched
+
+
+def load_spots(path: Path, db_path: Optional[Path] = None) -> int:
+    """Upsert spots from a seed JSON file (list of objects). Returns count.
+
+    A missing file is not an error: prints a note and returns 0.
+    """
+    path = Path(path)
+    if not path.exists():
+        print(f"Spot seed file not found: {path} (skipping)")
+        return 0
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a JSON list of spot objects")
+    known = {f.name for f in dataclasses.fields(Spot)} - {"id"}
+    count = 0
+    with connect(db_path) as conn:
+        for item in data:
+            if not isinstance(item, dict) or not item.get("name"):
+                print(f"  WARNING: skipping spot entry without a name: {item!r:.80}")
+                continue
+            spot = Spot(**{k: v for k, v in item.items() if k in known})
+            if isinstance(spot.aliases, str):
+                spot.aliases = [a.strip() for a in spot.aliases.split(",")]
+            upsert_spot(spot, conn=conn)
+            count += 1
+    return count
+
+
+# ---------------------------------------------------------------------------
+# Trips
+# ---------------------------------------------------------------------------
+
+_TRIP_COLS = [f.name for f in dataclasses.fields(Trip) if f.name != "id"]
+
+
+def _fill_trip_times(trip: Trip) -> dict[str, Any]:
+    """Return column values with tz/local/UTC times filled from each other."""
+    values = {k: getattr(trip, k) for k in _TRIP_COLS}
+    if values["bait_present"] is not None:
+        values["bait_present"] = int(bool(values["bait_present"]))
+    if values["start_time"] or values["start_local"] or values["end_time"] or values["end_local"]:
+        tz = values["tz"] or resolve_tz(trip.lat, trip.lon)
+        values["tz"] = tz
+        for side in ("start", "end"):
+            utc, local = values[f"{side}_time"], values[f"{side}_local"]
+            if local:
+                values[f"{side}_local"] = localize(local, tz)
+                if not utc:
+                    values[f"{side}_time"] = local_to_utc(local, tz)
+            elif utc:
+                values[f"{side}_local"] = utc_to_local(utc, tz)
+    return values
+
+
+def insert_trip(trip: Trip, spot_ids: Optional[list[int]] = None,
+                db_path: Optional[Path] = None) -> int:
+    """Insert a trip (GPS optional) and link spots in the given order."""
+    values = _fill_trip_times(trip)
+    cols = ", ".join(_TRIP_COLS)
+    marks = ", ".join(f":{k}" for k in _TRIP_COLS)
+    with connect(db_path) as conn:
+        trip_id = conn.execute(f"INSERT INTO trips ({cols}) VALUES ({marks})",
+                               values).lastrowid
+        _link_spots(conn, trip_id, spot_ids or [])
+    return trip_id
+
+
+def _link_spots(conn: sqlite3.Connection, trip_id: int, spot_ids: list[int]) -> None:
+    start = conn.execute("SELECT COALESCE(MAX(position) + 1, 0) FROM trip_spots "
+                         "WHERE trip_id=?", (trip_id,)).fetchone()[0]
+    for i, spot_id in enumerate(spot_ids):
+        conn.execute("INSERT OR IGNORE INTO trip_spots (trip_id, spot_id, position) "
+                     "VALUES (?, ?, ?)", (trip_id, spot_id, start + i))
+
+
+def link_trip_spots(trip_id: int, spot_ids: list[int],
+                    db_path: Optional[Path] = None) -> None:
+    with connect(db_path) as conn:
+        _link_spots(conn, trip_id, spot_ids)
+
+
+def get_trip_spots(trip_id: int, db_path: Optional[Path] = None) -> list[Spot]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """SELECT s.* FROM trip_spots ts JOIN spots s ON s.id = ts.spot_id
+               WHERE ts.trip_id=? ORDER BY ts.position""", (trip_id,)).fetchall()
+        return [_spot_from_row(conn, r) for r in rows]
+
+
+def add_trip_lures(trip_id: int, lures: list[tuple[str, Optional[float]]],
+                   db_path: Optional[Path] = None) -> None:
+    """Append (lure, lure_oz) pairs to a trip, keeping their order."""
+    with connect(db_path) as conn:
+        start = conn.execute("SELECT COALESCE(MAX(position) + 1, 0) FROM trip_lures "
+                             "WHERE trip_id=?", (trip_id,)).fetchone()[0]
+        conn.executemany(
+            "INSERT INTO trip_lures (trip_id, lure, lure_oz, position) VALUES (?,?,?,?)",
+            [(trip_id, lure, oz, start + i) for i, (lure, oz) in enumerate(lures)],
         )
-        return cur.lastrowid
+
+
+# Trip location falls back to the first linked spot when there is no GPS.
+_TRIP_SELECT = """
+    SELECT t.*,
+           COALESCE(t.lat, s.lat) AS eff_lat,
+           COALESCE(t.lon, s.lon) AS eff_lon,
+           COALESCE(t.noaa_station_id, s.noaa_tide_station) AS eff_station
+    FROM trips t
+    LEFT JOIN trip_spots ts ON ts.trip_id = t.id
+         AND ts.position = (SELECT MIN(position) FROM trip_spots WHERE trip_id = t.id)
+    LEFT JOIN spots s ON s.id = ts.spot_id
+"""
+
+
+def _trip_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["lat"], d["lon"] = d.pop("eff_lat"), d.pop("eff_lon")
+    d["noaa_station_id"] = d.pop("eff_station")
+    return d
+
+
+def get_trip(trip_id: int, db_path: Optional[Path] = None) -> Optional[dict]:
+    """Trip row as a dict. lat/lon/noaa_station_id fall back to the trip's
+    first spot when the trip itself has none."""
+    with connect(db_path) as conn:
+        row = conn.execute(_TRIP_SELECT + " WHERE t.id=?", (trip_id,)).fetchone()
+    return _trip_dict(row) if row else None
+
+
+def get_trips_missing_env(db_path: Optional[Path] = None) -> list[dict]:
+    """Trips without environmental data that have a usable location and times."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            _TRIP_SELECT + """
+            LEFT JOIN environmental_data e ON e.trip_id = t.id
+            WHERE e.id IS NULL
+            ORDER BY t.trip_date"""
+        ).fetchall()
+    trips = [_trip_dict(r) for r in rows]
+    return [t for t in trips
+            if t["lat"] is not None and t["lon"] is not None
+            and t["start_time"] and t["end_time"]]
+
+
+def get_trip_by_date_location(trip_date: str, location_name: str,
+                              db_path: Optional[Path] = None) -> Optional[dict]:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM trips WHERE trip_date=? AND location_name=?",
+            (trip_date, location_name),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def trip_exists_for_date_location(trip_date: str, location_name: str,
+                                  db_path: Optional[Path] = None) -> bool:
+    return get_trip_by_date_location(trip_date, location_name, db_path) is not None
+
+
+def trip_exists_for_fit(fit_path: str, db_path: Optional[Path] = None) -> bool:
+    with connect(db_path) as conn:
+        row = conn.execute("SELECT id FROM trips WHERE fit_file_path=?",
+                           (fit_path,)).fetchone()
+    return row is not None
 
 
 def insert_gps_track(trip_id: int, records: list[dict],
-                     db_path: Path = config.DB_PATH) -> None:
+                     db_path: Optional[Path] = None) -> None:
     """Bulk-insert GPS track records."""
-    conn = get_conn(db_path)
-    with conn:
+    with connect(db_path) as conn:
         conn.executemany(
             """INSERT INTO gps_track (trip_id, ts, lat, lon, altitude_m, speed_mps)
                VALUES (:trip_id, :ts, :lat, :lon, :altitude_m, :speed_mps)""",
             [{"trip_id": trip_id, **r} for r in records],
         )
-    conn.close()
 
 
-def insert_catch(catch: Catch, db_path: Path = config.DB_PATH) -> int:
-    conn = get_conn(db_path)
-    with conn:
-        cur = conn.execute(
-            """INSERT INTO catches
-               (trip_id, caught_at, species, length_cm, weight_kg, kept, notes)
-               VALUES (?,?,?,?,?,?,?)""",
-            (catch.trip_id, catch.caught_at, catch.species,
-             catch.length_cm, catch.weight_kg, catch.kept, catch.notes),
-        )
-        return cur.lastrowid
+# ---------------------------------------------------------------------------
+# Observations
+# ---------------------------------------------------------------------------
+
+_OBS_COLS = [f.name for f in dataclasses.fields(Observation) if f.name != "id"]
 
 
-def upsert_env(env: EnvironmentalData, db_path: Path = config.DB_PATH) -> None:
-    """Insert or replace environmental data for a trip."""
-    conn = get_conn(db_path)
-    with conn:
+def insert_observation(obs: Observation, db_path: Optional[Path] = None) -> int:
+    values = {k: getattr(obs, k) for k in _OBS_COLS}
+    cols = ", ".join(_OBS_COLS)
+    marks = ", ".join(f":{k}" for k in _OBS_COLS)
+    with connect(db_path) as conn:
+        return conn.execute(f"INSERT INTO observations ({cols}) VALUES ({marks})",
+                            values).lastrowid
+
+
+def get_observations(trip_id: int, who: Optional[str] = None,
+                     db_path: Optional[Path] = None) -> list[Observation]:
+    sql = "SELECT * FROM observations WHERE trip_id=?"
+    params: list[Any] = [trip_id]
+    if who:
+        sql += " AND who=?"
+        params.append(who)
+    with connect(db_path) as conn:
+        rows = conn.execute(sql + " ORDER BY id", params).fetchall()
+    return [Observation(id=r["id"], **{k: r[k] for k in _OBS_COLS}) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Tips
+# ---------------------------------------------------------------------------
+
+def insert_tip(tip: Tip, db_path: Optional[Path] = None) -> int:
+    with connect(db_path) as conn:
+        return conn.execute(
+            "INSERT INTO tips (text, spot_id, season, conditions, source) VALUES (?,?,?,?,?)",
+            (tip.text, tip.spot_id, tip.season,
+             json.dumps(tip.conditions) if tip.conditions is not None else None,
+             tip.source),
+        ).lastrowid
+
+
+def query_tips(spot_id: Optional[int] = None, season: Optional[str] = None,
+               conditions: Optional[dict] = None, include_general: bool = True,
+               db_path: Optional[Path] = None) -> list[Tip]:
+    """Tips matching the filters.
+
+    With ``include_general`` (default), tips that leave a filtered field
+    unset (no spot, no season, or no value for a condition key) still match.
+    """
+    where, params = [], []
+
+    def add(expr: str, value: Any) -> None:
+        if include_general:
+            where.append(f"({expr} IS NULL OR {expr} = ? COLLATE NOCASE)")
+        else:
+            where.append(f"{expr} = ? COLLATE NOCASE")
+        params.append(value)
+
+    if spot_id is not None:
+        add("spot_id", spot_id)
+    if season is not None:
+        add("season", season)
+    for key, value in (conditions or {}).items():
+        if not re.fullmatch(r"\w+", key):
+            raise ValueError(f"Invalid condition key: {key!r}")
+        add(f"json_extract(conditions, '$.{key}')", value)
+    sql = "SELECT * FROM tips"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    with connect(db_path) as conn:
+        rows = conn.execute(sql + " ORDER BY id", params).fetchall()
+    return [Tip(id=r["id"], text=r["text"], spot_id=r["spot_id"], season=r["season"],
+                conditions=json.loads(r["conditions"]) if r["conditions"] else None,
+                source=r["source"]) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Environmental data and effective (observed-vs-API) conditions
+# ---------------------------------------------------------------------------
+
+_ENV_COLS = [f.name for f in dataclasses.fields(EnvironmentalData) if f.name != "id"]
+
+
+def upsert_env(env: EnvironmentalData, db_path: Optional[Path] = None) -> None:
+    """Insert or replace environmental (API) data for a trip."""
+    cols = ", ".join(_ENV_COLS)
+    marks = ", ".join(f":{k}" for k in _ENV_COLS)
+    updates = ", ".join(f"{k}=excluded.{k}" for k in _ENV_COLS if k != "trip_id")
+    with connect(db_path) as conn:
         conn.execute(
-            """INSERT INTO environmental_data
-               (trip_id, wind_speed_mps, wind_direction_deg, wind_cardinal,
-                air_temp_c, cloudcover_pct, precipitation_mm,
-                pressure_msl_hpa, pressure_3h_before, pressure_trend,
-                water_temp_c, wave_height_m,
-                tide_station_id, tide_phase, mins_to_next_high, mins_to_next_low, tide_type,
-                sunrise_utc, sunset_utc, solar_noon_utc, trip_sun_phase,
-                weather_category, fetched_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
-               ON CONFLICT(trip_id) DO UPDATE SET
-                 wind_speed_mps=excluded.wind_speed_mps,
-                 wind_direction_deg=excluded.wind_direction_deg,
-                 wind_cardinal=excluded.wind_cardinal,
-                 air_temp_c=excluded.air_temp_c,
-                 cloudcover_pct=excluded.cloudcover_pct,
-                 precipitation_mm=excluded.precipitation_mm,
-                 pressure_msl_hpa=excluded.pressure_msl_hpa,
-                 pressure_3h_before=excluded.pressure_3h_before,
-                 pressure_trend=excluded.pressure_trend,
-                 water_temp_c=excluded.water_temp_c,
-                 wave_height_m=excluded.wave_height_m,
-                 tide_station_id=excluded.tide_station_id,
-                 tide_phase=excluded.tide_phase,
-                 mins_to_next_high=excluded.mins_to_next_high,
-                 mins_to_next_low=excluded.mins_to_next_low,
-                 tide_type=excluded.tide_type,
-                 sunrise_utc=excluded.sunrise_utc,
-                 sunset_utc=excluded.sunset_utc,
-                 solar_noon_utc=excluded.solar_noon_utc,
-                 trip_sun_phase=excluded.trip_sun_phase,
-                 weather_category=excluded.weather_category,
-                 fetched_at=datetime('now')""",
-            (env.trip_id, env.wind_speed_mps, env.wind_direction_deg, env.wind_cardinal,
-             env.air_temp_c, env.cloudcover_pct, env.precipitation_mm,
-             env.pressure_msl_hpa, env.pressure_3h_before, env.pressure_trend,
-             env.water_temp_c, env.wave_height_m,
-             env.tide_station_id, env.tide_phase, env.mins_to_next_high,
-             env.mins_to_next_low, env.tide_type,
-             env.sunrise_utc, env.sunset_utc, env.solar_noon_utc, env.trip_sun_phase,
-             env.weather_category),
+            f"""INSERT INTO environmental_data ({cols}, fetched_at)
+                VALUES ({marks}, datetime('now'))
+                ON CONFLICT(trip_id) DO UPDATE SET {updates}, fetched_at=datetime('now')""",
+            {k: getattr(env, k) for k in _ENV_COLS},
         )
-    conn.close()
 
 
-def get_trip(trip_id: int, db_path: Path = config.DB_PATH) -> Optional[sqlite3.Row]:
-    conn = get_conn(db_path)
-    row = conn.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
-    conn.close()
-    return row
+class EffectiveValue(NamedTuple):
+    value: Any
+    source: Optional[str]       # "observed" | "api" | None
 
 
-def get_trips_missing_env(db_path: Path = config.DB_PATH) -> list[sqlite3.Row]:
-    conn = get_conn(db_path)
-    rows = conn.execute(
-        """SELECT t.* FROM trips t
-           LEFT JOIN environmental_data e ON e.trip_id = t.id
-           WHERE e.id IS NULL
-           ORDER BY t.trip_date"""
-    ).fetchall()
-    conn.close()
-    return rows
+def effective_value(observed: Any, api: Any) -> EffectiveValue:
+    """Observed wins when present (not None / not blank); else the API value."""
+    if observed is not None and observed != "":
+        return EffectiveValue(observed, "observed")
+    if api is not None:
+        return EffectiveValue(api, "api")
+    return EffectiveValue(None, None)
 
 
-def trip_exists_for_date_location(trip_date: str, location_name: str,
-                                   db_path: Path = config.DB_PATH) -> bool:
-    conn = get_conn(db_path)
-    row = conn.execute(
-        "SELECT id FROM trips WHERE trip_date=? AND location_name=?",
-        (trip_date, location_name),
-    ).fetchone()
-    conn.close()
-    return row is not None
+def _conv(factor: float, digits: int, offset: float = 0.0):
+    return lambda v: round(v * factor + offset, digits)
 
 
-def get_trip_by_date_location(trip_date: str, location_name: str,
-                               db_path: Path = config.DB_PATH) -> Optional[dict]:
-    conn = get_conn(db_path)
-    row = conn.execute(
-        "SELECT * FROM trips WHERE trip_date=? AND location_name=?",
-        (trip_date, location_name),
-    ).fetchone()
-    conn.close()
-    return dict(row) if row else None
+# name -> (observed trips column, API environmental_data column, API->sheet unit converter)
+# Keep in sync with the trip_conditions view (migrations/0002_schema_v2.sql).
+CONDITION_FIELDS: dict[str, tuple[Optional[str], Optional[str], Any]] = {
+    "condition":       ("obs_condition", "weather_category", None),
+    "wind_direction":  ("obs_wind_dir", "wind_cardinal", None),
+    "wind_speed_mph":  ("obs_wind_speed_mph", "wind_speed_mps", _conv(2.23694, 1)),
+    "wind_gust_mph":   ("obs_wind_gust_mph", "wind_gust_mps", _conv(2.23694, 1)),
+    "wave_height_ft":  ("obs_wave_height_ft", "wave_height_m", _conv(3.28084, 1)),
+    "sea_state":       ("obs_sea_state", None, None),
+    "tide":            ("obs_tide", "tide_phase", None),
+    "barometer_inhg":  ("obs_barometer_inhg", "pressure_msl_hpa", _conv(0.02953, 2)),
+    "water_temp_f":    ("obs_water_temp_f", "water_temp_c", _conv(1.8, 1, 32)),
+    "air_temp_f":      ("obs_air_temp_f", "air_temp_c", _conv(1.8, 1, 32)),
+    "water_clarity":   ("water_clarity", None, None),
+}
 
 
-def trip_exists_for_fit(fit_path: str, db_path: Path = config.DB_PATH) -> bool:
-    conn = get_conn(db_path)
-    row = conn.execute(
-        "SELECT id FROM trips WHERE fit_file_path=?", (fit_path,)
-    ).fetchone()
-    conn.close()
-    return row is not None
+def effective_conditions(trip_id: int, db_path: Optional[Path] = None
+                         ) -> dict[str, EffectiveValue]:
+    """Resolve each condition for a trip: observed value if present, else the
+    API value converted to the sheet's units. Empty dict if trip not found."""
+    with connect(db_path) as conn:
+        trip = conn.execute("SELECT * FROM trips WHERE id=?", (trip_id,)).fetchone()
+        env = conn.execute("SELECT * FROM environmental_data WHERE trip_id=?",
+                           (trip_id,)).fetchone()
+    if trip is None:
+        return {}
+    out = {}
+    for name, (obs_col, api_col, conv) in CONDITION_FIELDS.items():
+        api = env[api_col] if (env is not None and api_col) else None
+        if api is not None and conv is not None:
+            api = conv(api)
+        out[name] = effective_value(trip[obs_col] if obs_col else None, api)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# log_sheet view
+# ---------------------------------------------------------------------------
+
+LOG_SHEET_COLUMNS = [
+    "Date", "Season", "Start Time", "End Time", "Sunrise", "Sunset", "Condition",
+    "Wind Direction", "Wind Speed (Avg)", "Wind Gust", "Wave Height", "Moon Phase (%)",
+    "Tide", "High Tide Time", "High Tide Location", "Barometer", "Water Temp",
+    "Ambient Temp", "Bait Present", "Bait Type", "Spot", "Fish Caught", "Lures",
+    "Weight", "Notes", "Type", "Comments", "Species", "Qty", "Max Weight",
+    "Water Clarity",
+]
+
+
+def log_sheet(db_path: Optional[Path] = None) -> list[dict]:
+    """Rows of the log_sheet view (one per trip, sheet column order)."""
+    with connect(db_path) as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM log_sheet")]

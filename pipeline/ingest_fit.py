@@ -11,7 +11,6 @@ from pathlib import Path
 from statistics import mean
 from typing import Optional
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 from pipeline import db
 from pipeline.models import Trip
@@ -160,6 +159,7 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
         lon=centroid_lon,
         fit_file_path=fit_str,
         noaa_station_id=noaa_station,
+        source="garmin",
     )
 
     trip_id = db.insert_trip(trip)

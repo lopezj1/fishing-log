@@ -12,14 +12,14 @@ Usage:
   python cli.py enrich --all
   python cli.py analyze
   python cli.py analyze --by <dimension>
+  python cli.py db migrate
+  python cli.py spots load [path]
+  python cli.py spots find <name-or-alias>
 """
 
 import argparse
 import sys
 from pathlib import Path
-
-# Ensure project root is on path
-sys.path.insert(0, str(Path(__file__).parent))
 
 import config
 from pipeline import db
@@ -116,6 +116,34 @@ def cmd_analyze(args):
             print_pattern_summary(dim)
 
 
+def cmd_db(args):
+    if args.db_command == "migrate":
+        before, after = db.migrate(verbose=True)
+        if before == after:
+            print(f"Database already at schema version {after}: {config.DB_PATH}")
+        else:
+            print(f"Migrated {config.DB_PATH} from version {before} to {after}.")
+    elif args.db_command == "version":
+        print(f"schema version {db.schema_version()} (latest {db.latest_version()})")
+
+
+def cmd_spots(args):
+    if args.spots_command == "load":
+        path = Path(args.path) if args.path else config.BASE_DIR / "seed" / "spots.json"
+        n = db.load_spots(path)
+        if n:
+            print(f"Loaded {n} spot(s) from {path}.")
+    elif args.spots_command == "find":
+        spot = db.find_spot(args.query)
+        if spot is None:
+            print(f"No spot matches '{args.query}'.")
+            sys.exit(1)
+        aliases = ", ".join(spot.aliases) or "-"
+        print(f"#{spot.id} {spot.name} ({spot.type or '?'}) aliases: {aliases}")
+        print(f"  lat/lon: {spot.lat}, {spot.lon}  tide station: "
+              f"{spot.noaa_tide_station or '-'} {spot.noaa_tide_station_name or ''}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="fishing-log",
@@ -172,7 +200,27 @@ def main():
         help="Export summary to CSV in reports/",
     )
 
+    # db
+    p_db = sub.add_parser("db", help="Database maintenance")
+    db_sub = p_db.add_subparsers(dest="db_command", required=True)
+    db_sub.add_parser("migrate", help="Apply pending schema migrations")
+    db_sub.add_parser("version", help="Show current and latest schema version")
+
+    # spots
+    p_spots = sub.add_parser("spots", help="Spot gazetteer")
+    spots_sub = p_spots.add_subparsers(dest="spots_command", required=True)
+    p_spots_load = spots_sub.add_parser(
+        "load", help="Load/update spots from a JSON seed file (default: seed/spots.json)"
+    )
+    p_spots_load.add_argument("path", nargs="?", help="Path to spots JSON")
+    p_spots_find = spots_sub.add_parser("find", help="Look up a spot by name or alias")
+    p_spots_find.add_argument("query", help="Spot name or alias (fuzzy)")
+
     args = parser.parse_args()
+
+    # Every command works against the latest schema; `db migrate` reports itself.
+    if args.command != "db":
+        db.init_db()
 
     dispatch = {
         "ingest": cmd_ingest,
@@ -181,6 +229,8 @@ def main():
         "import-catches": cmd_import_catches,
         "enrich": cmd_enrich,
         "analyze": cmd_analyze,
+        "db": cmd_db,
+        "spots": cmd_spots,
     }
 
     dispatch[args.command](args)

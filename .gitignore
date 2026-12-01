@@ -7,3 +7,5 @@ __pycache__/
 *.pyo
 .venv/
 reports/*.csv
+*.egg-info/
+.pytest_cache/
