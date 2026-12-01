@@ -6,7 +6,13 @@ Edit this file to match your fishing locations and preferences.
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).parent
+
+# Load secrets and settings from <repo>/.env (gitignored). Variables already set
+# in the real environment win, so tests and one-off overrides still work.
+load_dotenv(BASE_DIR / ".env", override=False)
 DATA_DIR = Path(os.environ.get("FISHING_LOG_DATA_DIR", BASE_DIR / "data"))
 FITS_DIR = DATA_DIR / "fits"
 DB_PATH = DATA_DIR / "fishing_log.db"
