@@ -146,3 +146,16 @@ def mock_requests_get(monkeypatch):
         return calls
 
     return install
+
+
+# Fixture used by the schema v2 tests
+from pipeline import db  # noqa: E402
+
+
+@pytest.fixture
+def db_path(tmp_path, monkeypatch):
+    """Fresh, fully migrated database; config.DB_PATH points at it."""
+    path = tmp_path / "fishing_log.db"
+    monkeypatch.setattr(config, "DB_PATH", path)
+    db.init_db(path)
+    return path

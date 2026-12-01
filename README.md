@@ -118,7 +118,7 @@ Interactive prompt to add catches to an existing trip:
 fishing-log log-catch <trip_id>
 ```
 
-Prompts for species, time caught, length, weight, kept/released, and notes. Time is entered in local time and stored as UTC.
+Prompts for species, quantity, time caught, max weight (lb), lure and lure weight (oz), kept/released, and notes. Time is entered in local time and stored as UTC. Catches are stored in the `observations` table.
 
 ### Import legacy data
 
@@ -128,7 +128,7 @@ Prompts for species, time caught, length, weight, kept/released, and notes. Time
 fishing-log import-trips trips.csv
 ```
 
-Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must match a key in `config.LOCATION_COORDS`.
+Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must be a spot name/alias in the `spots` table or a key in `config.LOCATION_COORDS`.
 
 **Catches from CSV:**
 
@@ -136,7 +136,7 @@ Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:
 fishing-log import-catches catches.csv
 ```
 
-Expected columns: `trip_id` (or `trip_date` + `location_name`), `caught_at`, `species`, `length_cm`, `weight_kg`, `kept`, `notes`.
+Expected columns: `trip_id` (or `trip_date` + `location_name`), `caught_at`, `species`, `qty`, `max_weight_lb` (or legacy `weight_kg`), `length_cm`, `lure`, `lure_oz`, `who` (`me`/`other`/`report`), `tide_stage`, `kept`, `notes`.
 
 ### Analyze
 
@@ -158,16 +158,41 @@ fishing-log analyze --by tide_phase --export
 
 Available dimensions: `tide_phase`, `pressure_trend`, `weather_category`, `trip_sun_phase`, `wind_cardinal`, `tide_type`.
 
+### Spots
+
+```bash
+fishing-log spots load               # load/update $FISHING_LOG_DATA_DIR/spots.json (skipped if missing)
+fishing-log spots load seed/spots.example.json
+fishing-log spots find ej            # case-insensitive, fuzzy name/alias lookup
+```
+
+Your real spot list is personal data: keep it in `FISHING_LOG_DATA_DIR`, outside
+the repo. `seed/spots.example.json` shows the format with fictional spots.
+
 ## Database Schema
 
-SQLite database with four tables:
+The schema is versioned with `PRAGMA user_version` and upgraded by numbered
+migrations in `pipeline/migrations/`. Every command migrates automatically;
+to do it explicitly:
 
-| Table | Description |
+```bash
+fishing-log db migrate
+fishing-log db version
+```
+
+| Table / view | Description |
 |---|---|
-| `trips` | One row per fishing trip — date, time, GPS centroid, duration |
-| `catches` | Catch records linked to a trip — species, size, weight, kept/released |
-| `environmental_data` | One row per trip — weather, tides, solar, marine conditions |
+| `spots`, `spot_aliases` | Spot gazetteer — coordinates, type, NOAA/NDBC/USGS stations, aliases |
+| `trips` | One row per trip — local + UTC times, spot(s), type, bait, observed conditions, raw text, source; GPS optional |
+| `trip_spots`, `trip_lures` | Ordered spots and lures (with oz) per trip |
+| `observations` | My catches, others' catches and reports — species, qty, max weight, lure, lure oz |
+| `environmental_data` | One row per trip — API weather, tides, solar, marine conditions |
+| `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
+| `trip_conditions` (view) | Effective conditions: observed value wins, else API value |
+| `log_sheet` (view) | One row per trip in the Fishing Log sheet's 31 columns |
+
+See [docs/schema.md](docs/schema.md) for the column → source mapping.
 
 ## Project Structure
 
@@ -177,8 +202,10 @@ fishing-log/
 ├── config.py            # Locations, units, paths
 ├── .env.example         # Environment variable template
 ├── pipeline/
-│   ├── models.py        # Trip, Catch, EnvironmentalData dataclasses
-│   ├── db.py            # SQLite schema and query helpers
+│   ├── models.py        # Spot, Trip, Observation, Tip, EnvironmentalData dataclasses
+│   ├── db.py            # Connections, migration runner and query helpers
+│   ├── migrations/      # Numbered schema migrations (NNNN_name.sql / .py)
+│   ├── localtime.py     # Timezone helpers
 │   ├── ingest_fit.py    # Garmin FIT file decoder
 │   ├── fetch_env.py     # External API calls (weather, tides, solar)
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
@@ -186,6 +213,8 @@ fishing-log/
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
+├── docs/schema.md       # Schema v2 and log_sheet column sources
+├── tests/               # pytest suite
 ├── data/                # Default data directory (db + fits/)
 └── reports/             # CSV export output
 ```

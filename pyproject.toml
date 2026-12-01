@@ -31,8 +31,12 @@ dev = [
 [tool.setuptools]
 py-modules = ["cli", "config"]
 
+[tool.setuptools.package-data]
+pipeline = ["migrations/*.sql", "migrations/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"
 
 [tool.ruff]

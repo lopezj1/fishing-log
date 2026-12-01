@@ -42,6 +42,9 @@ LOCATION_COORDS: dict[str, tuple[float, float]] = {
     # "Your Location": (lat, lon),
 }
 
+# Timezone used for trips without GPS or spot coordinates (all-NJ log).
+DEFAULT_TZ = "America/New_York"
+
 # Default NOAA station to use when location_name is not in the map above.
 # Set to None to skip tide enrichment when station can't be determined.
 DEFAULT_NOAA_STATION: str | None = None
