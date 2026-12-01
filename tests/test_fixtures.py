@@ -65,11 +65,6 @@ def test_fetch_tides_noaa_offline_events(mock_requests_get):
     assert all(e["time"].tzinfo == timezone.utc for e in events)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Bug in fetch_env.fetch_tides_noaa: requests units=metric (values "
-    "already in metres) but then multiplies by 0.3048 as if they were feet.",
-)
 def test_fetch_tides_noaa_heights_in_metres(mock_requests_get, load_fixture):
     from pipeline import fetch_env
 

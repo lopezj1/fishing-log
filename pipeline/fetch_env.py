@@ -2,7 +2,7 @@
 Fetch environmental data from external APIs and enrich trip records.
 
 APIs used:
-  - Open-Meteo Archive API (weather)
+  - Open-Meteo Archive / Historical Forecast APIs (weather)
   - Open-Meteo Marine API (sea temp, waves)
   - NOAA CO-OPS Tides API (high/low predictions)
   - Sunrise-Sunset.org API (solar events)
@@ -84,34 +84,89 @@ def _hourly_index_at(times: list[str], target: datetime) -> Optional[int]:
 
 
 # ---------------------------------------------------------------------------
-# Weather (Open-Meteo Archive)
+# Weather (Open-Meteo Archive / Historical Forecast)
 # ---------------------------------------------------------------------------
 
-def fetch_weather(
-    lat: float, lon: float, start_dt: datetime, end_dt: datetime
-) -> Optional[dict]:
-    """
-    Fetch hourly weather for the trip window + 3 hours before start.
-    Returns raw API response dict or None on failure.
-    """
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
+HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
+WEATHER_HOURLY = "wind_speed_10m,wind_direction_10m,temperature_2m,pressure_msl,cloudcover,precipitation"
+
+# ERA5 reanalysis, the archive's backbone, lags real time by about 5 days.
+# Trips that ended within this many days use the historical-forecast endpoint,
+# which is updated continuously and covers today; older trips use the archive.
+ARCHIVE_LAG_DAYS = 7
+
+
+def weather_endpoint(end_dt: datetime, now: Optional[datetime] = None) -> str:
+    """Pick the Open-Meteo endpoint for a trip based on how long ago it ended."""
+    now = now or datetime.now(timezone.utc)
+    if end_dt.tzinfo is None:
+        end_dt = end_dt.replace(tzinfo=timezone.utc)
+    if now - end_dt < timedelta(days=ARCHIVE_LAG_DAYS):
+        return HISTORICAL_FORECAST_URL
+    return ARCHIVE_URL
+
+
+def weather_params(lat: float, lon: float, start_dt: datetime, end_dt: datetime) -> dict:
+    """Query params for the trip window plus 3 hours before start (same for both endpoints)."""
     fetch_start = start_dt - timedelta(hours=3)
-    url = "https://archive-api.open-meteo.com/v1/archive"
-    params = {
+    return {
         "latitude": lat,
         "longitude": lon,
         "start_date": fetch_start.strftime("%Y-%m-%d"),
         "end_date": end_dt.strftime("%Y-%m-%d"),
-        "hourly": "wind_speed_10m,wind_direction_10m,temperature_2m,pressure_msl,cloudcover,precipitation",
+        "hourly": WEATHER_HOURLY,
         "wind_speed_unit": "ms",
         "timezone": "UTC",
     }
+
+
+def _has_hourly_values(data: Optional[dict], start_dt: datetime, end_dt: datetime) -> bool:
+    """True if the response has at least one non-null hourly value in the trip window."""
+    if not data or "hourly" not in data:
+        return False
+    h = data["hourly"]
+    idx = _hourly_indices(h.get("time", []), start_dt, end_dt)
+    return any(
+        i < len(vals) and vals[i] is not None
+        for key, vals in h.items() if key != "time"
+        for i in idx
+    )
+
+
+def _get_json(url: str, params: dict) -> Optional[dict]:
     try:
         resp = requests.get(url, params=params, timeout=15)
         resp.raise_for_status()
         return resp.json()
     except Exception as exc:
-        print(f"  WARNING: fetch_weather failed: {exc}")
+        print(f"  WARNING: request to {url} failed: {exc}")
         return None
+
+
+def fetch_weather(
+    lat: float,
+    lon: float,
+    start_dt: datetime,
+    end_dt: datetime,
+    now: Optional[datetime] = None,
+) -> Optional[dict]:
+    """
+    Fetch hourly weather for the trip window + 3 hours before start.
+
+    Older trips use the archive; recent ones (see ARCHIVE_LAG_DAYS) use the
+    historical-forecast API. If the archive has no values for the trip window,
+    the historical-forecast API is tried as a fallback.
+    Returns raw API response dict or None on failure.
+    """
+    params = weather_params(lat, lon, start_dt, end_dt)
+    url = weather_endpoint(end_dt, now)
+    data = _get_json(url, params)
+    if url == ARCHIVE_URL and not _has_hourly_values(data, start_dt, end_dt):
+        data = _get_json(HISTORICAL_FORECAST_URL, params) or data
+    if data is None:
+        print("  WARNING: fetch_weather failed")
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -174,21 +229,47 @@ def fetch_tides_noaa(
         resp = requests.get(url, params=params, timeout=15)
         resp.raise_for_status()
         data = resp.json()
-        predictions = data.get("predictions", [])
-        events = []
-        for p in predictions:
-            t = datetime.strptime(p["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
-            try:
-                height_ft = float(p["v"])
-                height_m = height_ft * 0.3048
-            except ValueError:
-                height_m = 0.0
-            tide_t = p.get("type", "H")
-            events.append({"time": t, "height_m": height_m, "type": tide_t})
-        return events
     except Exception as exc:
         print(f"  WARNING: fetch_tides_noaa failed for station {station_id}: {exc}")
         return []
+    if "error" in data:
+        # NOAA reports bad stations / missing data as HTTP 200 with an error body.
+        err = data["error"]
+        msg = err.get("message", err) if isinstance(err, dict) else err
+        print(f"  WARNING: NOAA error for station {station_id}: {str(msg).strip()}")
+        return []
+    return parse_noaa_hilo(data)
+
+
+def normalize_tide_type(raw: Optional[str]) -> Optional[str]:
+    """Map NOAA hilo type codes (H, L, HH, LL, any case) to "H" or "L"; else None."""
+    code = (raw or "").strip().upper()
+    if code in ("H", "HH"):
+        return "H"
+    if code in ("L", "LL"):
+        return "L"
+    return None
+
+
+def parse_noaa_hilo(data: dict) -> list[dict]:
+    """
+    Parse a NOAA CO-OPS hilo predictions response requested with units=metric.
+
+    Heights ("v") are already metres, so no conversion is applied. Types are
+    normalised to "H"/"L". Entries with a bad time, height or type are skipped.
+    """
+    events = []
+    for p in data.get("predictions", []):
+        tide_t = normalize_tide_type(p.get("type"))
+        if tide_t is None:
+            continue
+        try:
+            t = datetime.strptime(p["t"], "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            height_m = float(p["v"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        events.append({"time": t, "height_m": height_m, "type": tide_t})
+    return events
 
 
 # ---------------------------------------------------------------------------
