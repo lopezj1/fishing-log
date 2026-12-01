@@ -1,0 +1,29 @@
+{
+  "id": "07_overnight",
+  "description": "Overnight session crossing midnight, sent after midnight; length; shadow line micro-location.",
+  "text": "11-2:30 at the test br. Bass on darters on the outgoing, 5 total, all schoolies, best 26in. Shadow line from the bridge lights was the spot. Packed up after it went slack.",
+  "sent_at": "2025-06-08T02:55:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-06-07",
+      "start_time": "23:00",
+      "end_time": "02:30",
+      "ends_next_day": true,
+      "spot_name": "Test Bridge",
+      "trip_type": "surf"
+    },
+    "_total_catch_qty": 5,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 5,
+        "max_length_in": 26,
+        "lure": "Darter",
+        "tide_stage": "outgoing",
+        "location_detail": {
+          "$contains": "shadow"
+        }
+      }
+    ]
+  }
+}

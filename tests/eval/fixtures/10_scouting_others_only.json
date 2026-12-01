@@ -1,0 +1,34 @@
+{
+  "id": "10_scouting_others_only",
+  "description": "Scouting, no fishing: others' catches must not become the angler's; bait seen; lesson.",
+  "text": "Didnt fish, just scouted synth island lot 7 around 7. Guys on the beach had a few bass on clams, birds working way out. Sand eels in the wash. Need to come back for the morning incoming.",
+  "sent_at": "2025-10-18T19:50:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-10-18",
+      "spot_name": "Synthetic Island"
+    },
+    "my_catches": {
+      "$len": 0
+    },
+    "others": [
+      {
+        "species": "Striped Bass",
+        "activity": {
+          "$contains": "clam"
+        }
+      }
+    ],
+    "bait": {
+      "present": true,
+      "type": {
+        "$contains": "sand eel"
+      }
+    },
+    "lessons": {
+      "$some": {
+        "$contains": "morning"
+      }
+    }
+  }
+}

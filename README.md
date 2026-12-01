@@ -158,6 +158,18 @@ fishing-log analyze --by tide_phase --export
 
 Available dimensions: `tide_phase`, `pressure_trend`, `weather_category`, `trip_sun_phase`, `wind_cardinal`, `tide_type`.
 
+### Parse a free-text trip message
+
+Turns a texted trip report into structured JSON with Claude (`claude-opus-5-5`, structured outputs). Nothing is saved yet. Needs Anthropic credentials (`ANTHROPIC_API_KEY` or `ant auth login`).
+
+```bash
+fishing-log parse "5-6:15 ex jetty til dusk, 2 schoolies on a pencil popper. NE wind 10mph" --sent-at 2025-10-20T18:48
+```
+
+- Schema: `pipeline/parser/schema.py` (versioned; exported to `pipeline/parser/parsed_trip.schema.json`, regenerate with `uv run python -m pipeline.parser.export_schema`).
+- Context passed to the model: the sent-at time and timezone (`--tz`, default `America/New_York`), spot aliases from `seed/spots.json` (optional), and species/lure aliases from `seed/glossary.json` (edit freely).
+- Eval: `uv run python -m pipeline.parser.evaluation --verbose` scores field accuracy on the synthetic fixtures in `tests/eval/fixtures/` and, if present, on private cases in `$FISHING_LOG_DATA_DIR/eval/parser_cases.json` (gitignored; keep real messages there, never in the repo).
+
 ## Database Schema
 
 SQLite database with four tables:

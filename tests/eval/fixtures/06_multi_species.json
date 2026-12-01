@@ -1,0 +1,40 @@
+{
+  "id": "06_multi_species",
+  "description": "Multiple species, length not weight, afternoon times without am/pm, vague 'couple'.",
+  "text": "Sample inlet 1-3 outgoing. 3 keeper fluke on bucktail tipped w gulp, biggest 19in, kept 1. Couple sea bass and a bunch of shorts too. Sunny, light SW breeze, clear water.",
+  "sent_at": "2025-07-19T15:40:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-07-19",
+      "start_time": "13:00",
+      "end_time": "15:00",
+      "spot_name": "Sample Inlet"
+    },
+    "my_catches": [
+      {
+        "species": "Summer Flounder",
+        "qty": 3,
+        "max_length_in": 19,
+        "lure": "Bucktail",
+        "tide_stage": "outgoing"
+      },
+      {
+        "species": "Black Sea Bass"
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "SW",
+      "sea_state": {
+        "$any": [
+          "calm",
+          "light_chop",
+          null
+        ]
+      },
+      "water_clarity": "clear"
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}

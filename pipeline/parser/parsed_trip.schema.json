@@ -1,0 +1,802 @@
+{
+  "$defs": {
+    "BaitObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "behavior": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the bait was doing, e.g. 'getting pushed', 'balled up near the rocks'.",
+          "title": "Behavior"
+        },
+        "location_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where, e.g. 'in the wash'.",
+          "title": "Location Detail"
+        },
+        "present": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if baitfish were seen, false if the angler says none, null if not mentioned.",
+          "title": "Present"
+        },
+        "tide_stage": {
+          "anyOf": [
+            {
+              "enum": [
+                "incoming",
+                "outgoing",
+                "high",
+                "low",
+                "slack_high",
+                "slack_low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tide stage when observed.",
+          "title": "Tide Stage"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Baitfish species, e.g. 'bunker', 'sand eels', 'peanuts'.",
+          "title": "Type"
+        }
+      },
+      "title": "BaitObservation",
+      "type": "object"
+    },
+    "Catch": {
+      "additionalProperties": false,
+      "properties": {
+        "kept": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if kept, false if released, null if unstated.",
+          "title": "Kept"
+        },
+        "location_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Micro-location within the spot, e.g. 'east end', 'near the rocks', 'past the sandbar'.",
+          "title": "Location Detail"
+        },
+        "lure": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lure or bait used, canonical name from the LURE GLOSSARY when it matches (e.g. 'kmaster' -> 'Kastmaster'), else as written, without the color.",
+          "title": "Lure"
+        },
+        "lure_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lure color, e.g. 'white'.",
+          "title": "Lure Color"
+        },
+        "lure_oz": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lure weight in ounces if stated.",
+          "title": "Lure Oz"
+        },
+        "max_length_in": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Length of the largest fish in this group, inches.",
+          "title": "Max Length In"
+        },
+        "max_weight_lb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Weight of the largest fish in this group, pounds ('biggest 12lb' -> 12).",
+          "title": "Max Weight Lb"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Anything else specific to these fish.",
+          "title": "Notes"
+        },
+        "qty": {
+          "description": "Number of fish in this group. Sum split counts ('3 early, 2 later' = 5 if same species/lure/context).",
+          "title": "Qty",
+          "type": "integer"
+        },
+        "species": {
+          "description": "Canonical species name using the SPECIES ALIASES (e.g. 'striper' -> 'Striped Bass'). Use 'Unknown' if the species is not stated or inferable.",
+          "title": "Species",
+          "type": "string"
+        },
+        "species_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Species word(s) as written.",
+          "title": "Species Raw"
+        },
+        "tide_stage": {
+          "anyOf": [
+            {
+              "enum": [
+                "incoming",
+                "outgoing",
+                "high",
+                "low",
+                "slack_high",
+                "slack_low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tide stage when these fish were caught, only if stated or clearly tied to the catch.",
+          "title": "Tide Stage"
+        },
+        "time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local catch time (24-hour HH:MM) or start of the catch window if stated.",
+          "title": "Time"
+        }
+      },
+      "required": [
+        "species",
+        "qty"
+      ],
+      "title": "Catch",
+      "type": "object"
+    },
+    "ObservedConditions": {
+      "additionalProperties": false,
+      "description": "What the angler personally observed (separate from API weather/tide data).",
+      "properties": {
+        "air_temp_f": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Air temperature, Fahrenheit, if stated.",
+          "title": "Air Temp F"
+        },
+        "fog": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if foggy; null if not mentioned.",
+          "title": "Fog"
+        },
+        "moon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Moon observation, e.g. 'full moon', 'no moon'.",
+          "title": "Moon"
+        },
+        "other": {
+          "description": "Other observed conditions.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Other",
+          "type": "array"
+        },
+        "rain": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if raining; null if not mentioned.",
+          "title": "Rain"
+        },
+        "sea_state": {
+          "anyOf": [
+            {
+              "enum": [
+                "calm",
+                "light_chop",
+                "choppy",
+                "rough"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'calm' (flat), 'light_chop', 'choppy', 'rough' (heavy surf).",
+          "title": "Sea State"
+        },
+        "sky": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sky/light words, e.g. 'overcast', 'clear', 'dusk'.",
+          "title": "Sky"
+        },
+        "surf_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Free-text water movement, e.g. 'rolling swell', 'whitewater along the rocks'.",
+          "title": "Surf Description"
+        },
+        "water_clarity": {
+          "anyOf": [
+            {
+              "enum": [
+                "clear",
+                "slightly_stained",
+                "stained",
+                "dirty"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Water clarity if described.",
+          "title": "Water Clarity"
+        },
+        "water_color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Water color/foam, e.g. 'green', 'brown with weed'.",
+          "title": "Water Color"
+        },
+        "water_temp_f": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Water temperature, Fahrenheit, if stated.",
+          "title": "Water Temp F"
+        },
+        "wind_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wind words as observed, e.g. 'dead calm', 'crosswind'.",
+          "title": "Wind Description"
+        },
+        "wind_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "N",
+                "NNE",
+                "NE",
+                "ENE",
+                "E",
+                "ESE",
+                "SE",
+                "SSE",
+                "S",
+                "SSW",
+                "SW",
+                "WSW",
+                "W",
+                "WNW",
+                "NW",
+                "NNW",
+                "variable"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Direction the wind blows FROM, as a compass point ('NE wind' -> 'NE').",
+          "title": "Wind Direction"
+        },
+        "wind_speed_mph": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wind speed in mph if a number is given.",
+          "title": "Wind Speed Mph"
+        }
+      },
+      "title": "ObservedConditions",
+      "type": "object"
+    },
+    "OtherAnglerReport": {
+      "additionalProperties": false,
+      "description": "Catches/activity by OTHER people. Never the user's own fish.",
+      "properties": {
+        "activity": {
+          "description": "What they were doing/catching, e.g. 'caught a few on bait'.",
+          "title": "Activity",
+          "type": "string"
+        },
+        "location_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where they were, e.g. 'down the beach'.",
+          "title": "Location Detail"
+        },
+        "qty": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of fish if stated.",
+          "title": "Qty"
+        },
+        "species": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Canonical species if stated or clearly implied.",
+          "title": "Species"
+        },
+        "timing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When, e.g. 'earlier in the day'.",
+          "title": "Timing"
+        },
+        "who": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Who, as written: 'other anglers', 'a boat'.",
+          "title": "Who"
+        }
+      },
+      "required": [
+        "activity"
+      ],
+      "title": "OtherAnglerReport",
+      "type": "object"
+    },
+    "Technique": {
+      "additionalProperties": false,
+      "properties": {
+        "methods": {
+          "description": "Fishing methods, e.g. 'casting', 'trolling', 'drifting', 'bottom fishing', 'jigging'.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Methods",
+          "type": "array"
+        },
+        "notes": {
+          "description": "Technique observations, e.g. 'short strikes on the tail'.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "retrieve": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Retrieve style, e.g. 'fast erratic', 'dead drift'.",
+          "title": "Retrieve"
+        }
+      },
+      "title": "Technique",
+      "type": "object"
+    },
+    "Trip": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local calendar date the trip STARTED (YYYY-MM-DD). Resolve relative to the message's sent-at time; usually the same day, or the previous day if the message was sent after midnight about a night session.",
+          "title": "Date"
+        },
+        "end_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local end time, 24-hour HH:MM. Resolve missing am/pm.",
+          "title": "End Time"
+        },
+        "ends_next_day": {
+          "default": false,
+          "description": "True when end_time is on the calendar day after `date` (overnight trip).",
+          "title": "Ends Next Day",
+          "type": "boolean"
+        },
+        "skunked": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True if the angler explicitly caught nothing; false if they caught fish.",
+          "title": "Skunked"
+        },
+        "spot_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Canonical name from the KNOWN SPOTS list when spot_raw matches a name or alias; null when there is no confident match.",
+          "title": "Spot Name"
+        },
+        "spot_raw": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Spot/location exactly as written in the message, e.g. 'example jetty'.",
+          "title": "Spot Raw"
+        },
+        "start_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Local start time, 24-hour HH:MM. Resolve missing am/pm.",
+          "title": "Start Time"
+        },
+        "trip_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "surf",
+                "boat",
+                "kayak"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "'surf' = any shore-based fishing (beach, jetty, bulkhead, bridge, pier); 'boat' or 'kayak' only when stated or clearly implied (trolling, drifting, captain). Null if not inferable.",
+          "title": "Trip Type"
+        }
+      },
+      "title": "Trip",
+      "type": "object"
+    },
+    "Uncertainty": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "description": "Dotted path of the uncertain field, e.g. 'trip.date', 'my_catches[0].species'.",
+          "title": "Field",
+          "type": "string"
+        },
+        "issue": {
+          "description": "Why it is uncertain or what assumption was made.",
+          "title": "Issue",
+          "type": "string"
+        },
+        "question": {
+          "description": "Short follow-up question to ask the angler.",
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "issue",
+        "question"
+      ],
+      "title": "Uncertainty",
+      "type": "object"
+    }
+  },
+  "$id": "fishing-log/parsed_trip/1.0.0",
+  "additionalProperties": false,
+  "properties": {
+    "bait": {
+      "$ref": "#/$defs/BaitObservation"
+    },
+    "lessons": {
+      "description": "Tips, advice and takeaways for next time ('bring lighter jigs next time', 'go earlier on the outgoing'), phrased concisely.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Lessons",
+      "type": "array"
+    },
+    "message_kind": {
+      "default": "trip_report",
+      "description": "'trip_report' for a normal report, 'correction' when the message fixes a previous report, 'other' when it is not about a trip.",
+      "enum": [
+        "trip_report",
+        "correction",
+        "other"
+      ],
+      "title": "Message Kind",
+      "type": "string"
+    },
+    "my_catches": {
+      "description": "Fish the ANGLER (message author) caught, one entry per species/lure/context group. Empty on a skunk. Never include other people's fish.",
+      "items": {
+        "$ref": "#/$defs/Catch"
+      },
+      "title": "My Catches",
+      "type": "array"
+    },
+    "notes": {
+      "description": "Anything worth keeping that fits nowhere else.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "observed_conditions": {
+      "$ref": "#/$defs/ObservedConditions"
+    },
+    "others": {
+      "description": "Reports about OTHER anglers' catches or activity.",
+      "items": {
+        "$ref": "#/$defs/OtherAnglerReport"
+      },
+      "title": "Others",
+      "type": "array"
+    },
+    "schema_version": {
+      "default": "1.0.0",
+      "description": "Always '1.0.0'.",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "technique": {
+      "$ref": "#/$defs/Technique"
+    },
+    "trip": {
+      "$ref": "#/$defs/Trip"
+    },
+    "uncertainties": {
+      "description": "Fields you guessed or could not determine and that matter for the log (date, times, spot, counts, species). Empty when everything is clear.",
+      "items": {
+        "$ref": "#/$defs/Uncertainty"
+      },
+      "title": "Uncertainties",
+      "type": "array"
+    }
+  },
+  "title": "ParsedTrip",
+  "type": "object",
+  "x-schema-version": "1.0.0"
+}

@@ -1,0 +1,34 @@
+{
+  "id": "08_correction_with_previous",
+  "description": "Follow-up correction with the previous message supplied: output the full corrected trip.",
+  "previous_message": "Demo beach 6-8 this morning. 2 bass on SP minnow, one was 30in. Light west wind, flat.",
+  "text": "Correction - it was 3 bass not 2, and the 30 incher was on a bucktail",
+  "sent_at": "2025-09-21T09:30:00-04:00",
+  "expected": {
+    "message_kind": "correction",
+    "trip": {
+      "date": "2025-09-21",
+      "start_time": "06:00",
+      "end_time": "08:00",
+      "spot_name": "Demo Beach"
+    },
+    "_total_catch_qty": 3,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 1,
+        "max_length_in": 30,
+        "lure": "Bucktail"
+      },
+      {
+        "species": "Striped Bass",
+        "qty": 2,
+        "lure": "Daiwa SP Minnow"
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "W",
+      "sea_state": "calm"
+    }
+  }
+}

@@ -1,0 +1,67 @@
+[
+  {
+    "name": "Example Jetty",
+    "aliases": [
+      "example jetty",
+      "ex jetty",
+      "the example rocks"
+    ]
+  },
+  {
+    "name": "Test Bridge",
+    "aliases": [
+      "test bridge",
+      "the test br"
+    ]
+  },
+  {
+    "name": "Sample Inlet",
+    "aliases": [
+      "sample inlet",
+      "sample",
+      "sample north jetty"
+    ]
+  },
+  {
+    "name": "Demo Beach",
+    "aliases": [
+      "demo beach",
+      "demo"
+    ]
+  },
+  {
+    "name": "Mock Point",
+    "aliases": [
+      "mock point",
+      "mock pt"
+    ]
+  },
+  {
+    "name": "Placeholder Pier",
+    "aliases": [
+      "placeholder pier",
+      "the pier"
+    ]
+  },
+  {
+    "name": "Fictional Shoals",
+    "aliases": [
+      "fictional shoals",
+      "the shoals"
+    ]
+  },
+  {
+    "name": "Test Cove",
+    "aliases": [
+      "test cove"
+    ]
+  },
+  {
+    "name": "Synthetic Island",
+    "aliases": [
+      "synthetic island",
+      "synth island",
+      "si"
+    ]
+  }
+]

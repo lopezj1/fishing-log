@@ -1,0 +1,44 @@
+{
+  "id": "04_skunk",
+  "description": "Skunk trip: no catches, morning times, bait present but no fish, dirty water.",
+  "text": "Skunked. 5:30-7 sample north jetty. Tried bucktails and SP minnow, nothing. Lots of peanuts in the inlet but nothing on them. NE wind 10-15, dirty water.",
+  "sent_at": "2025-10-12T07:25:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-10-12",
+      "start_time": "05:30",
+      "end_time": "07:00",
+      "spot_name": "Sample Inlet",
+      "trip_type": "surf",
+      "skunked": true
+    },
+    "my_catches": {
+      "$len": 0
+    },
+    "observed_conditions": {
+      "wind_direction": "NE",
+      "wind_speed_mph": {
+        "$any": [
+          10,
+          12.5,
+          15
+        ]
+      },
+      "water_clarity": {
+        "$any": [
+          "dirty",
+          "stained"
+        ]
+      }
+    },
+    "bait": {
+      "present": true,
+      "type": {
+        "$contains": "peanut"
+      }
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "03_split_count_biggest",
+  "description": "Split count summed (3 + 2 = 5), 'biggest' weight, NLBN glossary, no times, fog/rain, technique feel.",
+  "text": "Mock pt. Foggy and drizzly, SW wind in my face, rough. Nlbn 5in on a jighead. 3 early on the rocks, 2 more past the bar. Biggest 12lb. Lots of short strikes on the tail. Outgoing was way better than the flood.",
+  "sent_at": "2025-06-02T20:15:00-04:00",
+  "expected": {
+    "trip": {
+      "date": "2025-06-02",
+      "start_time": null,
+      "end_time": null,
+      "spot_name": "Mock Point"
+    },
+    "_total_catch_qty": 5,
+    "my_catches": [
+      {
+        "species": {
+          "$any": [
+            "Striped Bass",
+            "Unknown"
+          ]
+        },
+        "max_weight_lb": 12,
+        "lure": "NLBN"
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "SW",
+      "sea_state": "rough",
+      "fog": true,
+      "rain": true
+    },
+    "technique": {
+      "notes": {
+        "$some": {
+          "$contains": "short strike"
+        }
+      }
+    },
+    "lessons": {
+      "$some": {
+        "$contains": "outgoing"
+      }
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}
