@@ -1,0 +1,553 @@
+[
+  {
+    "name": "Sandy Hook - The Rocks",
+    "aliases": [
+      "sh-rocks"
+    ],
+    "lat": 40.429,
+    "lon": -73.986,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Interpreted as the stone seawall/revetment on the ocean side near the park entrance (Highlands end). If 'the rocks' means a different stretch, move the coordinate."
+  },
+  {
+    "name": "Sandy Hook - The Rip",
+    "aliases": [
+      "sh-rip"
+    ],
+    "lat": 40.479,
+    "lon": -74.008,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Rip off the northern point of the Hook where ocean and bay currents meet; coordinate at the tip on the ocean side."
+  },
+  {
+    "name": "Sandy Hook - Plum Island",
+    "aliases": [
+      "sh-plum island",
+      "plum island",
+      "sh-plum island / plum island"
+    ],
+    "lat": 40.4145,
+    "lon": -73.9935,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Bay-side Plum Island near the Sandy Hook park entrance. Merged 'sh-plum island' and 'plum island'."
+  },
+  {
+    "name": "Sandy Hook - Bug Light",
+    "aliases": [
+      "sh-bug light"
+    ],
+    "lat": 40.4745,
+    "lon": -74.017,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": null,
+    "confidence": "low",
+    "notes": "Could not confirm a 'Bug Light' at Sandy Hook (the well-known Bug Light is on Long Island). Guess: a small navigation light near the bay-side tip/Coast Guard station. Needs the angler's confirmation."
+  },
+  {
+    "name": "Sandy Hook Channel",
+    "aliases": [
+      "sh-channel"
+    ],
+    "lat": 40.479,
+    "lon": -73.99,
+    "type": "boat",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Sandy Hook Channel just east/northeast of the tip (near Sandy Hook Channel Front Range Light). Boat spot."
+  },
+  {
+    "name": "Sandy Hook - North Beach",
+    "aliases": [
+      "sh-north beach"
+    ],
+    "lat": 40.465,
+    "lon": -73.993,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "high",
+    "notes": "North Beach ocean beach near Fort Hancock."
+  },
+  {
+    "name": "Sandy Hook Bay",
+    "aliases": [
+      "sh bay"
+    ],
+    "lat": 40.445,
+    "lon": -74.03,
+    "type": "both",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Area-level entry: central Sandy Hook Bay. Raritan River gauge given as the main freshwater input to the bay complex."
+  },
+  {
+    "name": "Sandy Hook - Ocean Side",
+    "aliases": [
+      "sh-ocean"
+    ],
+    "lat": 40.445,
+    "lon": -73.988,
+    "type": "surf",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Area-level entry: generic Sandy Hook ocean beaches, central coordinate around Gunnison/Lot E."
+  },
+  {
+    "name": "Raritan Bay",
+    "aliases": [
+      "rb"
+    ],
+    "lat": 40.485,
+    "lon": -74.12,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Area-level entry: central Raritan Bay. Type assumed boat; change if 'rb' trips were from shore."
+  },
+  {
+    "name": "Flynns Knoll",
+    "aliases": [
+      "flynns knoll"
+    ],
+    "lat": 40.49,
+    "lon": -74.035,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": "01403060",
+    "confidence": "high",
+    "notes": "Shoal northwest of the Sandy Hook tip at the mouth of Raritan/Sandy Hook Bay."
+  },
+  {
+    "name": "Raritan Reach Channel",
+    "aliases": [
+      "raritan reach channel"
+    ],
+    "lat": 40.49,
+    "lon": -74.135,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Western channel through Raritan Bay (NOAA current station ACT3891 'Raritan Bay Reach Channel' at 40.489,-74.118). May overlap with the East Reach entry if the log uses the names interchangeably."
+  },
+  {
+    "name": "Raritan Bay East Reach Channel",
+    "aliases": [
+      "raritan bay east reach channel"
+    ],
+    "lat": 40.485,
+    "lon": -74.065,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Eastern channel segment of Raritan Bay between Flynns Knoll and the Leonardo/Earle pier area."
+  },
+  {
+    "name": "Old Orchard Shoal",
+    "aliases": [
+      "old orchard shoal"
+    ],
+    "lat": 40.512,
+    "lon": -74.0985,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "high",
+    "notes": "Old Orchard Shoal light off Staten Island, lower New York Bay/Raritan Bay."
+  },
+  {
+    "name": "Naval Weapons Station Earle Pier",
+    "aliases": [
+      "naval pier",
+      "naval pier (leonardo)"
+    ],
+    "lat": 40.456,
+    "lon": -74.058,
+    "type": "boat",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531662",
+    "noaa_tide_station_name": "Atlantic Highlands, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "NWS Earle pier extending from Leonardo into Sandy Hook Bay; fished by boat outside the security zone. Coordinate near the outer pier."
+  },
+  {
+    "name": "Leonardo",
+    "aliases": [
+      "leonardo"
+    ],
+    "lat": 40.4215,
+    "lon": -74.06,
+    "type": "both",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531662",
+    "noaa_tide_station_name": "Atlantic Highlands, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Leonardo State Marina / Leonardo waterfront on Sandy Hook Bay."
+  },
+  {
+    "name": "Belford",
+    "aliases": [
+      "belford"
+    ],
+    "lat": 40.4335,
+    "lon": -74.088,
+    "type": "both",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Belford harbor / Compton Creek mouth area."
+  },
+  {
+    "name": "Union Beach",
+    "aliases": [
+      "union beach"
+    ],
+    "lat": 40.448,
+    "lon": -74.165,
+    "type": "both",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531545",
+    "noaa_tide_station_name": "Keyport, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Union Beach shoreline/Conaskonk Point on Raritan Bay."
+  },
+  {
+    "name": "Cliffwood Beach",
+    "aliases": [
+      "cliffwood beach"
+    ],
+    "lat": 40.4475,
+    "lon": -74.23,
+    "type": "surf",
+    "region": "Raritan Bay",
+    "noaa_tide_station": "8531545",
+    "noaa_tide_station_name": "Keyport, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "high",
+    "notes": "Cliffwood Beach on the south shore of western Raritan Bay."
+  },
+  {
+    "name": "Atlantic Highlands - Ocean",
+    "aliases": [
+      "atlantic highlands-ocean"
+    ],
+    "lat": 40.41,
+    "lon": -73.96,
+    "type": "boat",
+    "region": "Sandy Hook",
+    "noaa_tide_station": "8531680",
+    "noaa_tide_station_name": "Sandy Hook, Fort Hancock, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "low",
+    "notes": "Interpreted as an ocean boat trip departing Atlantic Highlands harbor; coordinate placed in the ocean off Highlands/north Sea Bright. Confirm actual fishing area."
+  },
+  {
+    "name": "Arthur Kill",
+    "aliases": [
+      "arthur kill"
+    ],
+    "lat": 40.525,
+    "lon": -74.248,
+    "type": "both",
+    "region": "Arthur Kill",
+    "noaa_tide_station": "8531142",
+    "noaa_tide_station_name": "Port Reading, Arthur Kill, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "medium",
+    "notes": "Area-level entry centered at the Outerbridge Crossing, matching the log's 'Arthur Kill - Outerbridge Crossing' tide reference (no current NOAA station by that name; Port Reading is the nearest harmonic station on the Kill)."
+  },
+  {
+    "name": "Arthur Kill - Armory Wall",
+    "aliases": [
+      "arthur kill-armory wall"
+    ],
+    "lat": 40.5085,
+    "lon": -74.263,
+    "type": "surf",
+    "region": "Arthur Kill",
+    "noaa_tide_station": "8531142",
+    "noaa_tide_station_name": "Port Reading, Arthur Kill, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01403060",
+    "confidence": "low",
+    "notes": "Could not identify an 'Armory wall'. Guess: Perth Amboy waterfront bulkhead at the mouth of the Arthur Kill near the Outerbridge. Needs confirmation."
+  },
+  {
+    "name": "Rumson - Sea Bright Bridge",
+    "aliases": [
+      "rumson bridge"
+    ],
+    "lat": 40.365,
+    "lon": -73.975,
+    "type": "both",
+    "region": "Shrewsbury River",
+    "noaa_tide_station": "8531804",
+    "noaa_tide_station_name": "Sea Bright, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01407500",
+    "confidence": "medium",
+    "notes": "Route 520 Rumson-Sea Bright bridge over the Shrewsbury River (NOAA current station ACT3886). Swimming River gauge used as the main gauged tributary of the Navesink/Shrewsbury system."
+  },
+  {
+    "name": "Oceanic Bridge",
+    "aliases": [
+      "oceanic bridge"
+    ],
+    "lat": 40.3767,
+    "lon": -74.015,
+    "type": "both",
+    "region": "Navesink River",
+    "noaa_tide_station": "8531753",
+    "noaa_tide_station_name": "Oceanic Bridge, Navesink River, NJ",
+    "ndbc_buoy": null,
+    "usgs_gauge": "01407500",
+    "confidence": "high",
+    "notes": "Oceanic Bridge (Rumson-Middletown) over the Navesink River; matches the log's tide reference."
+  },
+  {
+    "name": "Sea Bright Public Beach",
+    "aliases": [
+      "sb-public beach"
+    ],
+    "lat": 40.361,
+    "lon": -73.9725,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8531804",
+    "noaa_tide_station_name": "Sea Bright, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Sea Bright municipal public beach (Ocean Ave, downtown Sea Bright). 'sb' assumed to be Sea Bright."
+  },
+  {
+    "name": "Monmouth Beach",
+    "aliases": [
+      "monmouth beach"
+    ],
+    "lat": 40.334,
+    "lon": -73.977,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8531991",
+    "noaa_tide_station_name": "Long Branch (fishing pier), NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Area-level entry: Monmouth Beach ocean beaches/jetties around the bathing pavilion."
+  },
+  {
+    "name": "Long Branch - Little M (unknown)",
+    "aliases": [
+      "lb-little m"
+    ],
+    "lat": 40.302,
+    "lon": -73.976,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8531991",
+    "noaa_tide_station_name": "Long Branch (fishing pier), NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "low",
+    "notes": "Abbreviation not identified. Assumed 'lb' = Long Branch; 'little m' unknown (a named jetty, a street, or possibly 'Little Monmouth'?). Coordinate is central Long Branch oceanfront near the pier. Needs the angler's confirmation."
+  },
+  {
+    "name": "Long Branch - Pullman Ave",
+    "aliases": [
+      "lb-pullman ave"
+    ],
+    "lat": 40.2865,
+    "lon": -73.985,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8531991",
+    "noaa_tide_station_name": "Long Branch (fishing pier), NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Beach/jetty at the foot of Pullman Ave, Elberon section of Long Branch. 'lb' assumed to be Long Branch."
+  },
+  {
+    "name": "Deal - Darlington Rd",
+    "aliases": [
+      "deal-darlington rd"
+    ],
+    "lat": 40.256,
+    "lon": -73.9945,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8531991",
+    "noaa_tide_station_name": "Long Branch (fishing pier), NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Beach/jetty at the end of Darlington Rd, Deal. Coordinate approximate to the street-end beach."
+  },
+  {
+    "name": "Allenhurst Jetty",
+    "aliases": [
+      "allenhurst jetty",
+      "allenhurst"
+    ],
+    "lat": 40.2375,
+    "lon": -73.998,
+    "type": "surf",
+    "region": "Monmouth Beaches",
+    "noaa_tide_station": "8532337",
+    "noaa_tide_station_name": "Belmar, Atlantic Ocean, NJ",
+    "ndbc_buoy": "44065",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Allenhurst has several jetties; coordinate is central Allenhurst beach. Refine to the specific jetty if known."
+  },
+  {
+    "name": "Seaside Park",
+    "aliases": [
+      "ssp"
+    ],
+    "lat": 39.925,
+    "lon": -74.0735,
+    "type": "surf",
+    "region": "Barnegat/IBSP",
+    "noaa_tide_station": "8533071",
+    "noaa_tide_station_name": "Seaside Heights, ocean, NJ",
+    "ndbc_buoy": "44091",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Area-level entry: Seaside Park ocean beaches. The log's 'Seaside Park Ocean' tide reference is not a current NOAA station; the ocean-side Seaside Heights station is used (NOAA 'Seaside Park' 8533135 is on the bay side)."
+  },
+  {
+    "name": "Island Beach Motel Beach",
+    "aliases": [
+      "island beach motel"
+    ],
+    "lat": 39.9135,
+    "lon": -74.075,
+    "type": "surf",
+    "region": "Barnegat/IBSP",
+    "noaa_tide_station": "8533071",
+    "noaa_tide_station_name": "Seaside Heights, ocean, NJ",
+    "ndbc_buoy": "44091",
+    "usgs_gauge": null,
+    "confidence": "low",
+    "notes": "Assumed to be the beach in front of the Island Beach Motor Lodge at the south end of Seaside Park (around 24th Ave), just north of the IBSP gate. Exact location not verified."
+  },
+  {
+    "name": "Island Beach State Park - The Fence",
+    "aliases": [
+      "ibsp-fence"
+    ],
+    "lat": 39.909,
+    "lon": -74.0765,
+    "type": "surf",
+    "region": "Barnegat/IBSP",
+    "noaa_tide_station": "8533071",
+    "noaa_tide_station_name": "Seaside Heights, ocean, NJ",
+    "ndbc_buoy": "44091",
+    "usgs_gauge": null,
+    "confidence": "low",
+    "notes": "Guess: the boundary fence on the beach between Seaside Park and the northern end of Island Beach State Park. Could instead be a fence elsewhere in the park; needs confirmation."
+  },
+  {
+    "name": "Long Beach Island",
+    "aliases": [
+      "lbi"
+    ],
+    "lat": 39.645,
+    "lon": -74.17,
+    "type": "surf",
+    "region": "LBI",
+    "noaa_tide_station": "8533615",
+    "noaa_tide_station_name": "Barnegat Inlet, USCG Station, NJ",
+    "ndbc_buoy": "44091",
+    "usgs_gauge": null,
+    "confidence": "medium",
+    "notes": "Area-level entry centered on Ship Bottom oceanfront. The log's 'Long Beach Ship Bottom' tide reference is not a current NOAA station; Barnegat Inlet (harmonic, ocean-connected) is used instead of bay-side Manahawkin stations."
+  },
+  {
+    "name": "Sebastian Inlet North Jetty",
+    "aliases": [
+      "sebastian inlet north jetty",
+      "sebastian inlet north pier",
+      "sebastian inlet north jetty/pier",
+      "sebastian inlet"
+    ],
+    "lat": 27.8622,
+    "lon": -80.444,
+    "type": "surf",
+    "region": "Florida",
+    "noaa_tide_station": "8722004",
+    "noaa_tide_station_name": "Sebastian Inlet bridge, FL",
+    "ndbc_buoy": "41114",
+    "usgs_gauge": null,
+    "confidence": "high",
+    "notes": "North jetty/fishing pier at Sebastian Inlet State Park, FL. Buoy 41114 is the Fort Pierce wave buoy."
+  }
+]
