@@ -1,7 +1,7 @@
 {
   "id": "07_overnight",
   "description": "Overnight session crossing midnight, sent after midnight; length; shadow line micro-location.",
-  "text": "11-2:30 at the test br. Bass on darters on the outgoing, 5 total, all schoolies, best 26in. Shadow line from the bridge lights was the spot. Packed up after it went slack.",
+  "text": "11-2:30 at the test br. Bass on darters on the outgoing, 5 total, all schoolies, best 26in. Shadow line from the bridge lights was the spot. Left when the tide stopped moving.",
   "sent_at": "2025-06-08T02:55:00-04:00",
   "expected": {
     "trip": {

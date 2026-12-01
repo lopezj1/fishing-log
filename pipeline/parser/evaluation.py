@@ -4,10 +4,10 @@ Field-level eval for the trip parser (issue #55).
 Two case sets, same format:
   synthetic  tests/eval/fixtures/*.json (in the repo; fictional spots from
              tests/eval/spots.json, invented messages only)
-  private    $FISHING_LOG_DATA_DIR/eval/parser_cases.json (default data/eval/,
-             gitignored). Real messages live ONLY here, never in the repo. The file
+  private    $FISHING_LOG_DATA_DIR/eval/parser_cases.json (config.DATA_DIR;
+             outside the repo or gitignored). Real messages live ONLY here, never in the repo. The file
              is a list of cases, or {"spots_file": "<path>", "cases": [...]}; without
-             spots_file the normal seed/spots.json is used. Skipped when missing.
+             spots_file, $FISHING_LOG_DATA_DIR/spots.json is used. Skipped when missing.
 
 Each case:
 
@@ -55,8 +55,9 @@ EVAL_SPOTS_FILE = FIXTURES_DIR.parent / "spots.json"
 
 
 def private_cases_path() -> Path:
-    data_dir = Path(os.environ.get("FISHING_LOG_DATA_DIR", FIXTURES_DIR.parents[2] / "data"))
-    return data_dir / "eval" / "parser_cases.json"
+    from .context import data_dir
+
+    return data_dir() / "eval" / "parser_cases.json"
 
 
 @dataclass

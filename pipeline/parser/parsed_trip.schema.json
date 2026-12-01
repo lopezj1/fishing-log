@@ -688,7 +688,7 @@
             }
           ],
           "default": null,
-          "description": "'surf' = any shore-based fishing (beach, jetty, bulkhead, bridge, pier); 'boat' or 'kayak' only when stated or clearly implied (trolling, drifting, captain). Null if not inferable.",
+          "description": "'surf' = any shore-based fishing (beach, jetty, seawall, bridge, pier); 'boat' or 'kayak' only when stated or clearly implied (trolling, drifting, captain). Null if not inferable.",
           "title": "Trip Type"
         }
       },

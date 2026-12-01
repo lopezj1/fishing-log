@@ -84,7 +84,7 @@ class Trip(_Model):
     )
     trip_type: Optional[TripType] = Field(
         None,
-        description="'surf' = any shore-based fishing (beach, jetty, bulkhead, bridge, pier); "
+        description="'surf' = any shore-based fishing (beach, jetty, seawall, bridge, pier); "
         "'boat' or 'kayak' only when stated or clearly implied (trolling, drifting, captain). "
         "Null if not inferable.",
     )

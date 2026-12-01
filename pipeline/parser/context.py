@@ -2,9 +2,14 @@
 Context the parser passes to the model (issue #53): message sent-at time and
 timezone, known spots with aliases, species aliases and the lure glossary.
 
-Files (paths overridable via env vars):
-  seed/spots.json     FISHING_LOG_SPOTS_FILE     list of {"name": ..., "aliases": [...]}; optional
-  seed/glossary.json  FISHING_LOG_GLOSSARY_FILE  {"species": [...], "lures": [...], "terms": {...}}
+Files:
+  $FISHING_LOG_DATA_DIR/spots.json     private; list of {"name": ..., "aliases": [...]};
+                                       optional (missing -> no known spots)
+  seed/glossary.example.json           generic species/lure glossary in the repo
+  $FISHING_LOG_DATA_DIR/glossary.json  private, optional; merged over the example
+                                       (entries with the same name are replaced)
+
+Personal data (spots, personal lure names) belongs in the data dir, never in the repo.
 """
 
 from __future__ import annotations
@@ -21,15 +26,22 @@ log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SEED_DIR = REPO_ROOT / "seed"
+EXAMPLE_GLOSSARY = SEED_DIR / "glossary.example.json"
 DEFAULT_TZ = os.environ.get("FISHING_LOG_TZ", "America/New_York")
 
 
+def data_dir() -> Path:
+    import config
+
+    return Path(config.DATA_DIR)
+
+
 def spots_path() -> Path:
-    return Path(os.environ.get("FISHING_LOG_SPOTS_FILE", SEED_DIR / "spots.json"))
+    return data_dir() / "spots.json"
 
 
-def glossary_path() -> Path:
-    return Path(os.environ.get("FISHING_LOG_GLOSSARY_FILE", SEED_DIR / "glossary.json"))
+def private_glossary_path() -> Path:
+    return data_dir() / "glossary.json"
 
 
 @dataclass(frozen=True)
@@ -87,7 +99,7 @@ def _entries(raw) -> tuple[GlossaryEntry, ...]:
 
 
 def load_spots(path: Path | None = None) -> tuple[Spot, ...]:
-    """Load spots from seed/spots.json; returns () if the file is absent or malformed."""
+    """Load spots from $FISHING_LOG_DATA_DIR/spots.json; () if absent or malformed."""
     raw = _read_json(path or spots_path())
     if isinstance(raw, dict):  # tolerate {"spots": [...]}
         raw = raw.get("spots")
@@ -96,8 +108,7 @@ def load_spots(path: Path | None = None) -> tuple[Spot, ...]:
     return tuple(Spot(e.name, e.aliases) for e in _entries(raw))
 
 
-def load_glossary(path: Path | None = None) -> Glossary:
-    raw = _read_json(path or glossary_path())
+def _parse_glossary(raw) -> Glossary:
     if not isinstance(raw, dict):
         return Glossary()
     terms = raw.get("terms") or {}
@@ -106,6 +117,29 @@ def load_glossary(path: Path | None = None) -> Glossary:
         lures=_entries(raw.get("lures")),
         terms=tuple((str(k), str(v)) for k, v in terms.items() if not str(k).startswith("_")),
     )
+
+
+def _merge_entries(base, override):
+    merged = {e.name.lower(): e for e in base}
+    for e in override:
+        merged[e.name.lower()] = e
+    return tuple(merged.values())
+
+
+def merge_glossaries(base: Glossary, override: Glossary) -> Glossary:
+    """`override` entries replace same-named `base` entries; new ones are appended."""
+    return Glossary(
+        species=_merge_entries(base.species, override.species),
+        lures=_merge_entries(base.lures, override.lures),
+        terms=tuple({**dict(base.terms), **dict(override.terms)}.items()),
+    )
+
+
+def load_glossary(path: Path | None = None, private_path: Path | None = None) -> Glossary:
+    """Example glossary from the repo, merged with the private one when present."""
+    base = _parse_glossary(_read_json(path or EXAMPLE_GLOSSARY))
+    private = _parse_glossary(_read_json(private_path or private_glossary_path()))
+    return merge_glossaries(base, private)
 
 
 def resolve_sent_at(sent_at: datetime | str | None, tz: str = DEFAULT_TZ) -> datetime:
@@ -126,11 +160,12 @@ def build_context(
     previous_message: str | None = None,
     spots_file: Path | None = None,
     glossary_file: Path | None = None,
+    private_glossary_file: Path | None = None,
 ) -> ParseContext:
     return ParseContext(
         sent_at=resolve_sent_at(sent_at, tz),
         tz=tz,
         spots=load_spots(spots_file),
-        glossary=load_glossary(glossary_file),
+        glossary=load_glossary(glossary_file, private_glossary_file),
         previous_message=previous_message,
     )

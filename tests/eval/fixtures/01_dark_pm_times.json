@@ -1,0 +1,45 @@
+{
+  "id": "01_dark_pm_times",
+  "description": "Times without am/pm resolved as PM from 'got dark' and sent-at; observed wind and chop; micro-location.",
+  "text": "Got to the example rocks around 6, fished til 7:30 when it got dark. 2 schoolies on a metal lip near the end of the rocks. Light NE breeze ~10, a little chop, water looked green.",
+  "sent_at": "2025-09-05T20:05:00-04:00",
+  "expected": {
+    "message_kind": "trip_report",
+    "trip": {
+      "date": "2025-09-05",
+      "start_time": "18:00",
+      "end_time": "19:30",
+      "ends_next_day": false,
+      "spot_raw": {
+        "$contains": "example"
+      },
+      "spot_name": "Example Jetty",
+      "trip_type": "surf"
+    },
+    "_total_catch_qty": 2,
+    "my_catches": [
+      {
+        "species": "Striped Bass",
+        "qty": 2,
+        "lure": "Metal Lip",
+        "location_detail": {
+          "$contains": "end"
+        }
+      }
+    ],
+    "observed_conditions": {
+      "wind_direction": "NE",
+      "wind_speed_mph": {
+        "$approx": 10,
+        "tol": 2
+      },
+      "sea_state": "light_chop",
+      "water_color": {
+        "$contains": "green"
+      }
+    },
+    "others": {
+      "$len": 0
+    }
+  }
+}

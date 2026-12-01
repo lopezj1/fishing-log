@@ -1,7 +1,7 @@
 {
   "id": "02_others_lessons_tide",
-  "description": "Night times from 'full moon'; per-catch tide stage; two reports of OTHER anglers; a lesson; bait behavior.",
-  "text": "Full moon, flat calm, no wind. 4 stripers on the outgoing 10-11:30 at test bridge on a black needlefish, dead slow retrieve. Guy next to me had a few before I got there. Next time get there an hour earlier. Spearing getting pushed against the pilings at low. Kayak guys under the span were still hooking up when I left.",
+  "description": "PM times from sent-at; per-catch tide stage; two reports of OTHER anglers; a lesson; bait behavior.",
+  "text": "Overcast, glassy water. Had 4 stripers 10-11:30 at test bridge, all on the outgoing, black needlefish with a dead slow retrieve. Guy next to me had a few before I got there. Next time get there an hour earlier. Spearing getting pushed against the pilings at low. A kayaker under the span landed a nice one around 11.",
   "sent_at": "2025-09-14T23:55:00-04:00",
   "expected": {
     "message_kind": "trip_report",
@@ -23,8 +23,8 @@
     ],
     "observed_conditions": {
       "sea_state": "calm",
-      "moon": {
-        "$contains": "full"
+      "sky": {
+        "$contains": "overcast"
       }
     },
     "bait": {

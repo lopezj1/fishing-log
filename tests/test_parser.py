@@ -13,7 +13,7 @@ from pipeline.parser import context, evaluation, prompt, schema
 from pipeline.parser.schema import ParsedTrip
 
 # Synthetic message (fictional spot); real trip messages never go in the repo.
-MSG = "Full moon, flat calm. 4 stripers on the outgoing 10-11:30 at test bridge on a black needlefish."
+MSG = "Overcast, glassy water. Had 4 stripers 10-11:30 at test bridge, all on the outgoing, black needlefish."
 
 
 # ---------------------------------------------------------------------------
@@ -50,10 +50,21 @@ SAMPLE = ParsedTrip.model_validate(
             {"species": "Striped Bass", "qty": 4, "lure": "Needlefish",
              "lure_color": "black", "tide_stage": "outgoing"}
         ],
-        "observed_conditions": {"sea_state": "calm", "moon": "full moon"},
+        "observed_conditions": {"sea_state": "calm", "sky": "overcast"},
         "technique": {"retrieve": "dead slow"},
     }
 )
+
+
+@pytest.fixture(autouse=True)
+def isolated_data_dir(tmp_path, monkeypatch):
+    """Never read the user's private data dir (spots, glossary, eval cases) in unit tests."""
+    import config
+
+    d = tmp_path / "data"
+    d.mkdir()
+    monkeypatch.setattr(config, "DATA_DIR", d)
+    return d
 
 
 @pytest.fixture
@@ -132,16 +143,17 @@ def test_load_spots_missing_or_malformed(tmp_path):
 
 def test_load_spots_tolerates_wrapped_object(tmp_path):
     p = tmp_path / "spots.json"
-    p.write_text(json.dumps({"spots": [{"name": "Deal Beach", "aliases": ["deal"]}]}))
-    assert context.load_spots(p)[0].name == "Deal Beach"
+    p.write_text(json.dumps({"spots": [{"name": "Demo Beach", "aliases": ["demo"]}]}))
+    assert context.load_spots(p)[0].name == "Demo Beach"
 
 
-def test_repo_glossary_loads_and_has_key_aliases():
+def test_example_glossary_loads_and_has_key_aliases():
+    assert context.EXAMPLE_GLOSSARY.name == "glossary.example.json"
     g = context.load_glossary()
     species = {e.name: e.aliases for e in g.species}
     lures = {e.name: e.aliases for e in g.lures}
     assert {"striper", "bass"} <= set(species["Striped Bass"])
-    assert "nlbn" in lures["NLBN"]
+    assert "kmaster" in lures["Kastmaster"]
     assert g.terms
 
 
@@ -149,8 +161,30 @@ def test_glossary_missing(tmp_path):
     assert context.load_glossary(tmp_path / "missing.json") == context.Glossary()
 
 
-def test_spots_env_override(monkeypatch, spots_file):
-    monkeypatch.setenv("FISHING_LOG_SPOTS_FILE", str(spots_file))
+def test_private_glossary_merges_over_example(isolated_data_dir):
+    (isolated_data_dir / "glossary.json").write_text(json.dumps({
+        "species": [{"name": "Striped Bass", "aliases": ["linesider"]}],
+        "lures": [{"name": "My Custom Plug", "aliases": ["mcp"], "description": "homemade"}],
+        "terms": {"skunk": "zero fish", "the wall": "local name for a seawall"},
+    }))
+    g = context.load_glossary()
+    species = {e.name: e.aliases for e in g.species}
+    lures = {e.name: e for e in g.lures}
+    assert species["Striped Bass"] == ("linesider",)           # replaced by private entry
+    assert "Bluefish" in species                                # example entries kept
+    assert lures["My Custom Plug"].aliases == ("mcp",)          # private entry added
+    assert "Kastmaster" in lures
+    assert dict(g.terms)["skunk"] == "zero fish"
+    assert dict(g.terms)["the wall"] == "local name for a seawall"
+    # and it reaches the prompt
+    text = prompt.build_system(context.build_context(sent_at="2025-01-01T08:00"))[-1]["text"]
+    assert "- My Custom Plug: mcp (homemade)" in text
+
+
+def test_spots_load_from_private_data_dir(isolated_data_dir, spots_file):
+    assert context.spots_path() == isolated_data_dir / "spots.json"
+    assert context.load_spots() == ()                           # missing -> empty
+    (isolated_data_dir / "spots.json").write_text(spots_file.read_text())
     assert context.load_spots()[0].name == "Example Jetty"
 
 
@@ -182,17 +216,17 @@ def _ctx(spots_file=None, **kw):
 
 def test_user_message_has_sent_at_and_message(spots_file):
     ctx = _ctx(spots_file)
-    msg = prompt.build_user_message("5-6:15 ex jetty til dusk", ctx)
+    msg = prompt.build_user_message("fished 6-7:30 at the example rocks", ctx)
     assert "Friday 2025-11-14 17:52" in msg
     assert "America/New_York" in msg and "UTC-05:00" in msg
-    assert "<message>\n5-6:15 ex jetty til dusk\n</message>" in msg
+    assert "<message>\nfished 6-7:30 at the example rocks\n</message>" in msg
     assert "previous_message" not in msg
 
 
 def test_user_message_includes_previous_message():
-    ctx = _ctx(previous_message="Belmar 6-8. 2 bass")
+    ctx = _ctx(previous_message="Demo beach 6-8. 2 bass")
     msg = prompt.build_user_message("Correction - 3 bass", ctx)
-    assert "<previous_message>\nBelmar 6-8. 2 bass\n</previous_message>" in msg
+    assert "<previous_message>\nDemo beach 6-8. 2 bass\n</previous_message>" in msg
     assert msg.index("previous_message") < msg.index("<message>")
 
 
@@ -205,7 +239,7 @@ def test_system_prompt_contains_rules_glossary_and_spots(spots_file):
     assert "others" in text and "lessons" in text
     # glossary + spots
     assert "- Striped Bass: striper" in text
-    assert "- NLBN: nlbn, no live bait needed (No Live Bait Needed soft-plastic paddle tail)" in text
+    assert "- Kastmaster: kastmaster, kmaster (casting spoon)" in text
     assert "- Example Jetty: ex jetty, the example rocks" in text
 
 
@@ -350,8 +384,8 @@ def test_score_reports_misses_and_unmatched_list_items():
     }
 
 
-def test_private_cases_loading(tmp_path, monkeypatch):
-    monkeypatch.setenv("FISHING_LOG_DATA_DIR", str(tmp_path))
+def test_private_cases_loading(isolated_data_dir):
+    tmp_path = isolated_data_dir
     assert evaluation.private_cases_path() == tmp_path / "eval" / "parser_cases.json"
     assert evaluation.load_private_cases() == []  # missing file -> skipped
 

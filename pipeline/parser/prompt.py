@@ -40,9 +40,9 @@ that group. A skunk ("nothing", "blanked", "0 fish") means \
 my_catches is empty and trip.skunked is true.
 - Put catches or activity by other people ("guy next to me had two", "the boats were \
 into them", "everyone on the rocks was catching") in `others`, never in my_catches.
-- Advice and takeaways for the future ("go earlier next time", "outgoing seemed \
-better", "bring lighter jigs") go in `lessons`, not in data fields.
-- When a tide stage is tied to the catches ("4 on the outgoing"), set the catch's \
+- Advice and takeaways for the future ("go earlier next time", "check the east end \
+first", "bring lighter jigs") go in `lessons`, not in data fields.
+- When a tide stage is tied to the catches ("caught them all on the drop"), set the catch's \
 tide_stage. A tide phrase that is only an opinion goes in lessons.
 
 Conditions, bait, technique
@@ -62,7 +62,7 @@ with the LURE GLOSSARY (case-insensitive, tolerate typos and missing spaces/hyph
 Keep the lure color in lure_color, not in the lure name.
 - Set trip.spot_raw to the place as written and trip.spot_name to the matching KNOWN \
 SPOT name when it matches a name or alias; otherwise null.
-- Trip type: shore spots (beach, jetty, bulkhead, bridge, pier) are 'surf'; trolling, \
+- Trip type: shore spots (beach, jetty, seawall, bridge, pier) are 'surf'; trolling, \
 drifting, a captain or a boat make it 'boat'; a kayak makes it 'kayak'.
 
 Corrections

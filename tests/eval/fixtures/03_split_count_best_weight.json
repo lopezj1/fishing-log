@@ -1,7 +1,7 @@
 {
-  "id": "03_split_count_biggest",
-  "description": "Split count summed (3 + 2 = 5), 'biggest' weight, NLBN glossary, no times, fog/rain, technique feel.",
-  "text": "Mock pt. Foggy and drizzly, SW wind in my face, rough. Nlbn 5in on a jighead. 3 early on the rocks, 2 more past the bar. Biggest 12lb. Lots of short strikes on the tail. Outgoing was way better than the flood.",
+  "id": "03_split_count_best_weight",
+  "description": "Split count summed (3 + 2 = 5), 'best one' weight, paddle tail glossary, no times, fog/rain, technique feel.",
+  "text": "Mock pt today. Thick fog and drizzle, SW 15, heavy surf. Paddle tail on a 1oz jighead. Had 3 at the start of the outgoing and another 2 an hour later, best one 12lb. Lots of short strikes on the tail. Next time bring a heavier jighead for the current.",
   "sent_at": "2025-06-02T20:15:00-04:00",
   "expected": {
     "trip": {
@@ -20,11 +20,13 @@
           ]
         },
         "max_weight_lb": 12,
-        "lure": "NLBN"
+        "lure": "Paddle Tail Swimbait",
+        "lure_oz": 1
       }
     ],
     "observed_conditions": {
       "wind_direction": "SW",
+      "wind_speed_mph": 15,
       "sea_state": "rough",
       "fog": true,
       "rain": true
@@ -38,7 +40,7 @@
     },
     "lessons": {
       "$some": {
-        "$contains": "outgoing"
+        "$contains": "heavier"
       }
     },
     "others": {
