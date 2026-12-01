@@ -34,9 +34,9 @@ def test_load_spots_columns_and_aliases(seeded):
     spot = db.find_spot("Example Jetty", seeded)
     assert spot.aliases == ["ex-jetty", "EX Jetty", "the jetty"]
     assert (spot.lat, spot.type, spot.ndbc_buoy, spot.confidence) == (10.5, "surf", "00003", "high")
-    rb = db.find_spot("Sample Bay", seeded)
-    assert rb.confidence == "medium"  # normalized
-    assert rb.usgs_gauge == "00000004"
+    sample_bay = db.find_spot("Sample Bay", seeded)
+    assert sample_bay.confidence == "medium"  # normalized
+    assert sample_bay.usgs_gauge == "00000004"
 
 
 def test_load_spots_is_idempotent_and_updates(seeded, tmp_path):
@@ -46,8 +46,8 @@ def test_load_spots_is_idempotent_and_updates(seeded, tmp_path):
     db.load_spots(seed, seeded)
     spots = db.list_spots(seeded)
     assert len(spots) == 2
-    sh = db.find_spot("example jetty", seeded)
-    assert sh.notes == "updated" and sh.aliases == ["shr"]
+    example_jetty = db.find_spot("example jetty", seeded)
+    assert example_jetty.notes == "updated" and example_jetty.aliases == ["shr"]
 
 
 def test_load_spots_missing_file_is_skipped(db_path, tmp_path, capsys):

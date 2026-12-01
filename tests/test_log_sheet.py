@@ -3,11 +3,11 @@ from pipeline.models import EnvironmentalData, Observation, Spot, Tip, Trip
 
 
 def _make_trip(db_path):
-    sh = db.upsert_spot(Spot(name="Example Jetty", aliases=["ex-jetty"], type="surf",
+    example_jetty = db.upsert_spot(Spot(name="Example Jetty", aliases=["ex-jetty"], type="surf",
                              lat=10.5, lon=-20.5,
                              noaa_tide_station="0000001",
                              noaa_tide_station_name="Example Harbor"), db_path)
-    rb = db.upsert_spot(Spot(name="Sample Bay", aliases=["sb"]), db_path)
+    sample_bay = db.upsert_spot(Spot(name="Sample Bay", aliases=["sb"]), db_path)
     trip_id = db.insert_trip(
         Trip(
             trip_date="2024-10-12",
@@ -26,7 +26,7 @@ def _make_trip(db_path):
             obs_wind_speed_mph=12,
             obs_tide="Incoming, High",
         ),
-        spot_ids=[sh, rb],
+        spot_ids=[example_jetty, sample_bay],
         db_path=db_path,
     )
     db.add_trip_lures(trip_id, [("Test Plug", 1.5), ("Test Jig", 1.0)], db_path)
@@ -144,14 +144,14 @@ def test_analysis_counts_my_fish(db_path):
 
 
 def test_tips(db_path):
-    sh = db.upsert_spot(Spot(name="Example Jetty"), db_path)
-    db.insert_tip(Tip(text="Fish the example jetty on the outgoing", spot_id=sh,
+    example_jetty = db.upsert_spot(Spot(name="Example Jetty"), db_path)
+    db.insert_tip(Tip(text="Fish the example jetty on the outgoing", spot_id=example_jetty,
                       season="Fall", conditions={"tide": "outgoing"}, source="notes"),
                   db_path)
     db.insert_tip(Tip(text="NW wind is calm here", conditions={"wind": "NW"}), db_path)
     db.insert_tip(Tip(text="Spring note for the bay", season="Spring"), db_path)
 
-    fall_sh = db.query_tips(spot_id=sh, season="fall", db_path=db_path)
+    fall_sh = db.query_tips(spot_id=example_jetty, season="fall", db_path=db_path)
     assert [t.text[:4] for t in fall_sh] == ["Fish", "NW w"]
     assert fall_sh[0].conditions == {"tide": "outgoing"}
     strict = db.query_tips(conditions={"tide": "outgoing"}, include_general=False,
