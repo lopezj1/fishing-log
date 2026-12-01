@@ -8,7 +8,7 @@ from pipeline import derive_metrics, fetch_env
 
 UTC = timezone.utc
 
-# Recorded 2026-12-01 from NOAA CO-OPS, station 8531680 (Sandy Hook, NJ),
+# Recorded 2026-12-01 from NOAA CO-OPS, a NOAA CO-OPS station,
 # product=predictions, interval=hilo, units=metric, time_zone=GMT.
 NOAA_SANDY_HOOK_METRIC = {
     "predictions": [
@@ -94,7 +94,7 @@ def test_fetch_tides_noaa_requests_metric(monkeypatch):
 
     monkeypatch.setattr(fetch_env.requests, "get", fake_get)
     start = datetime(2026, 11, 29, 11, 0, tzinfo=UTC)
-    events = fetch_env.fetch_tides_noaa("8531680", start, start + timedelta(hours=4))
+    events = fetch_env.fetch_tides_noaa("9999999", start, start + timedelta(hours=4))
     assert calls[0]["units"] == "metric"
     assert events[0]["height_m"] == 1.409
 
