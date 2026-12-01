@@ -8,6 +8,7 @@ Usage:
   python cli.py log-catch <trip_id>
   python cli.py import-trips <csv_file>
   python cli.py import-catches <csv_file>
+  python cli.py import-xlsx [path] [--dry-run] [--verbose]
   python cli.py enrich <trip_id>
   python cli.py enrich --all
   python cli.py analyze
@@ -68,6 +69,18 @@ def cmd_import_catches(args):
         print(f"ERROR: File not found: {csv_path}")
         sys.exit(1)
     import_catches_csv(csv_path)
+
+
+def cmd_import_xlsx(args):
+    from pipeline.import_xlsx import format_report, import_workbook
+
+    try:
+        report = import_workbook(Path(args.path) if args.path else None,
+                                 dry_run=args.dry_run)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(format_report(report, verbose=args.verbose))
 
 
 def cmd_enrich(args):
@@ -201,6 +214,20 @@ def main():
     p_import = sub.add_parser("import-catches", help="Bulk catch import from CSV")
     p_import.add_argument("csv_file", help="Path to CSV file")
 
+    # import-xlsx
+    p_xlsx = sub.add_parser(
+        "import-xlsx",
+        help="Import the Fishing Log workbook (Log sheet -> trips, Notes sheets -> tips)",
+    )
+    p_xlsx.add_argument(
+        "path", nargs="?",
+        help="Path to the .xlsx (default: $FISHING_LOG_DATA_DIR/Fishing Log.xlsx)",
+    )
+    p_xlsx.add_argument("--dry-run", action="store_true",
+                        help="Run against a throwaway copy of the database and report")
+    p_xlsx.add_argument("-v", "--verbose", action="store_true",
+                        help="List every warning with its sheet row")
+
     # enrich
     p_enrich = sub.add_parser("enrich", help="Fetch environmental data for trip(s)")
     p_enrich.add_argument("trip_id", nargs="?", type=int, help="Trip ID")
@@ -259,6 +286,7 @@ def main():
         "log-catch": cmd_log_catch,
         "import-trips": cmd_import_trips,
         "import-catches": cmd_import_catches,
+        "import-xlsx": cmd_import_xlsx,
         "enrich": cmd_enrich,
         "analyze": cmd_analyze,
         "parse": cmd_parse,
