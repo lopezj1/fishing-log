@@ -6,13 +6,13 @@ Requires:
 """
 
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import mean
 from typing import Optional
 
 import config
-from pipeline import db
+from pipeline import db, stations
 from pipeline.models import Trip
 
 
@@ -28,26 +28,14 @@ def _to_utc_str(dt) -> Optional[str]:
     return str(dt)
 
 
-def _nearest_station(lat: float, lon: float) -> Optional[str]:
-    """
-    Return NOAA station id from config based on location.
-    Simple proximity check — returns first station whose name key matches
-    a rough bounding box heuristic. Falls back to DEFAULT_NOAA_STATION.
-    """
-    # Rough lat/lon bounding boxes for known station keys
-    BOUNDS: dict[str, tuple[float, float, float, float]] = {
-        "Chesapeake Bay":  (36.5, -77.5, 39.5, -75.0),
-        "Outer Banks":     (35.0, -76.5, 36.5, -75.0),
-        "Cape Cod":        (41.5, -71.0, 42.5, -69.5),
-        "Florida Keys":    (24.0, -82.0, 25.5, -80.0),
-        "Gulf of Mexico":  (25.0, -98.0, 30.5, -82.0),
-    }
-    for name, (lat_min, lon_min, lat_max, lon_max) in BOUNDS.items():
-        if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
-            station = config.NOAA_STATION_IDS.get(name)
-            if station:
-                return station
-    return config.DEFAULT_NOAA_STATION
+SEMICIRCLES_TO_DEG = 180.0 / 2**31
+
+
+def _to_degrees(value) -> Optional[float]:
+    """FIT positions are semicircles (the SDK does not convert them)."""
+    if value is None:
+        return None
+    return float(value) * SEMICIRCLES_TO_DEG
 
 
 def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
@@ -80,10 +68,21 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
     if errors:
         print(f"  WARNING: FIT decode errors in {fit_path.name}: {errors[:3]}")
 
+    return ingest_messages(messages, fit_str, fit_path.name)
+
+
+def ingest_messages(messages: dict, fit_str: str, label: str = "",
+                    db_path: Optional[Path] = None) -> Optional[int]:
+    """Write a decoded FIT message dict (``Decoder.read()`` output) as a trip.
+
+    The trip is linked to the nearest spot within ``config.SPOT_MATCH_RADIUS_KM``
+    of its GPS centroid, and its NOAA station follows ``stations.resolve_station``.
+    """
+    label = label or Path(fit_str).name
     # --- Extract session message -----------------------------------------
     sessions = messages.get("session_mesgs", [])
     if not sessions:
-        print(f"  ERROR: No session data found in {fit_path.name}")
+        print(f"  ERROR: No session data found in {label}")
         return None
 
     session = sessions[0]
@@ -91,7 +90,7 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
     elapsed_s = session.get("total_elapsed_time")  # seconds
 
     if start_dt is None:
-        print(f"  ERROR: No start_time in {fit_path.name}")
+        print(f"  ERROR: No start_time in {label}")
         return None
 
     start_str = _to_utc_str(start_dt)
@@ -99,7 +98,6 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
     end_str: Optional[str] = None
 
     if elapsed_s is not None:
-        from datetime import timedelta
         start_dt_obj = start_dt if isinstance(start_dt, datetime) else None
         if start_dt_obj:
             if start_dt_obj.tzinfo is None:
@@ -119,8 +117,8 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
 
     for rec in records:
         ts = rec.get("timestamp")
-        lat = rec.get("position_lat")
-        lon = rec.get("position_long")
+        lat = _to_degrees(rec.get("position_lat"))
+        lon = _to_degrees(rec.get("position_long"))
         alt = rec.get("altitude")
         spd = rec.get("speed")
 
@@ -138,15 +136,22 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
             lons.append(lon)
 
     # Centroid
+    centroid_lat: Optional[float]
+    centroid_lon: Optional[float]
     if lats and lons:
         centroid_lat = mean(lats)
         centroid_lon = mean(lons)
     else:
-        # Fall back to session position if available
-        centroid_lat = session.get("start_position_lat", 0.0) or 0.0
-        centroid_lon = session.get("start_position_long", 0.0) or 0.0
+        # Fall back to session start position if available
+        centroid_lat = _to_degrees(session.get("start_position_lat"))
+        centroid_lon = _to_degrees(session.get("start_position_long"))
+        if centroid_lat is None or centroid_lon is None:
+            centroid_lat = centroid_lon = None
 
-    noaa_station = _nearest_station(centroid_lat, centroid_lon)
+    near = stations.nearest_spot(centroid_lat, centroid_lon, db_path=db_path)
+    trip_spots = [near[0]] if near else []
+    noaa_station = stations.resolve_station(trip_spots, centroid_lat, centroid_lon,
+                                            db_path=db_path)
 
     trip_date = start_str[:10] if start_str else "unknown"
 
@@ -162,21 +167,25 @@ def ingest_fit(fit_path: Path, skip_if_exists: bool = True) -> Optional[int]:
         source="garmin",
     )
 
-    trip_id = db.insert_trip(trip)
+    trip_id = db.insert_trip(trip, spot_ids=[sp.id for sp in trip_spots], db_path=db_path)
     if track_rows:
-        db.insert_gps_track(trip_id, track_rows)
+        db.insert_gps_track(trip_id, track_rows, db_path=db_path)
 
     n_pts = len([r for r in track_rows if r["lat"] is not None])
     print(
-        f"  Ingested {fit_path.name}: trip_id={trip_id}, "
+        f"  Ingested {label}: trip_id={trip_id}, "
         f"{n_pts} GPS points, {duration_hours:.2f}h" if duration_hours else
-        f"  Ingested {fit_path.name}: trip_id={trip_id}, {n_pts} GPS points"
+        f"  Ingested {label}: trip_id={trip_id}, {n_pts} GPS points"
     )
+    if near:
+        print(f"    Spot: {near[0].name} ({near[1]:.1f} km)")
     return trip_id
 
 
-def ingest_all(fits_dir: Path = config.FITS_DIR) -> list[int]:
-    """Ingest all .FIT files in fits_dir that haven't been ingested yet."""
+def ingest_all(fits_dir: Optional[Path] = None) -> list[int]:
+    """Ingest all .FIT files in fits_dir (default ``config.FITS_DIR``) that
+    haven't been ingested yet."""
+    fits_dir = Path(config.FITS_DIR if fits_dir is None else fits_dir)
     fits = sorted(fits_dir.glob("*.fit")) + sorted(fits_dir.glob("*.FIT"))
     if not fits:
         print(f"No .FIT files found in {fits_dir}")
