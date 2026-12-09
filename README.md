@@ -8,6 +8,7 @@ Personal saltwater fishing log pipeline. Ingests Garmin `.FIT` activity files, e
 - **Environmental enrichment** — automatically fetches weather, water temp, wave height, tides, and solar events for each trip
 - **Catch logging** — interactive CLI entry or bulk CSV import
 - **Legacy import** — import historical trips from Google Sheets CSV exports
+- **Similar-trip search** — past trips with the most similar conditions (spot, season, tide, moon, light, wind, pressure, water temp) and how they went
 - **Pattern analysis** — catch rate tables grouped by tide phase, pressure trend, weather, wind, and more
 - **CSV export** — export summaries to `reports/` for use in spreadsheets
 
@@ -218,6 +219,41 @@ fishing-log analyze --by tide_phase --export
 
 Available dimensions: `tide_phase`, `pressure_trend`, `weather_category`, `trip_sun_phase`, `wind_cardinal`, `tide_type`.
 
+### Similar trips
+
+Past trips whose conditions were most like a given trip, or like a spot at a
+moment (default: now), and how they went: my catches (qty, species, max
+weight), hours, fish per hour, skunks included.
+
+```bash
+fishing-log similar --trip 42 -n 5
+fishing-log similar --spot "Example Jetty" --at "2026-06-12 19:30"
+fishing-log similar --spot ej --json          # now, machine-readable
+fishing-log similar --spot ej --offline       # sun/moon/season only, no API calls
+```
+
+For `--spot`, tides come from the spot's NOAA station, sun/moon/season are
+computed locally (as in `enrich`), and wind, pressure trend, air/water
+temperature and 72 h rain come from the Open-Meteo forecast (up to 16 days
+ahead; older dates use the archive).
+
+The score (0-1) is a weighted mean of per-feature similarities: spot (same spot
+> nearby > same region > distance), day of year and season (circular), tide
+stage and hours from high (circular over a tide cycle), moon illumination, sun
+phase, wind direction (circular, ignored when calm) and speed, pressure trend,
+water temperature (observed preferred), air temperature and rain in the prior
+72 h. Features either side lacks are left out and the weights renormalized, so
+missing data neither helps nor hurts; the output shows what share of the
+weight was compared. Each match lists its top three reasons ("same spot",
+"same tide stage (outgoing)", "moon within 10%").
+
+Weights default to `DEFAULT_WEIGHTS` in `pipeline/similar.py`. Override any of
+them in `$FISHING_LOG_DATA_DIR/similar_weights.json` (0 turns a feature off):
+
+```json
+{"spot": 4, "water_temp": 2, "air_temp": 0}
+```
+
 ### Parse a free-text trip message
 
 Turns a texted trip report into structured JSON with Claude (`claude-opus-5-5`, structured outputs). Nothing is saved yet. Needs Anthropic credentials (`ANTHROPIC_API_KEY` or `ant auth login`).
@@ -355,6 +391,8 @@ fishing-log/
 │   ├── httpcache.py     # Retries with backoff + on-disk response cache
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
+│   ├── similar.py       # Similar-trip search (weighted, explainable)
+│   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
