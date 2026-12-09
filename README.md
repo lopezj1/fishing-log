@@ -41,7 +41,7 @@ cp .env.example .env
 # .env
 FISHING_LOG_DATA_DIR=/path/to/your/nas/fishing-log   # optional
 ANTHROPIC_API_KEY=sk-ant-...                          # trip parser
-TELEGRAM_BOT_TOKEN=...                                # Telegram bot (coming)
+TELEGRAM_BOT_TOKEN=...                                # Telegram bot (see below)
 TELEGRAM_ALLOWED_CHAT_ID=...
 ```
 
@@ -197,13 +197,77 @@ fishing-log parse "fished 6-7:30 at Example Jetty, 2 schoolies on a metal lip, l
 - Context passed to the model: the sent-at time and timezone (`--tz`, default `America/New_York`), spot aliases from `$FISHING_LOG_DATA_DIR/spots.json` (optional, private), and species/lure aliases from the generic `seed/glossary.example.json` merged with an optional private `$FISHING_LOG_DATA_DIR/glossary.json` (same format; same-named entries replace the example ones). Keep personal spots and lures in the data dir, not in the repo.
 - Eval (live API, costs a few cents; excluded from plain `pytest`, run with `pytest -m eval`): `uv run python -m pipeline.parser.evaluation --verbose` scores field accuracy on the synthetic fixtures in `tests/eval/fixtures/` and, if present, on private cases in `$FISHING_LOG_DATA_DIR/eval/parser_cases.json` (gitignored; keep real messages there, never in the repo).
 
+### Add a trip from a message
+
+Parses the message, shows a summary and the parser's questions, then saves on
+`y`. Anything else you type is a correction: the message is re-parsed with the
+earlier text (and the questions) as context. After saving, environmental data
+is fetched (best effort; a failure never loses the trip).
+
+```bash
+fishing-log add "Example Jetty 7-9:30, 3 stripers on a white bucktail, outgoing, NE wind"
+fishing-log add "forgot: bait was peanuts" --trip 12   # follow-up to trip 12
+fishing-log add "..." --sent-at 2026-06-06T21:45 --yes  # backfill without prompting
+```
+
+The raw messages are the source of truth (`trip_messages`); the parsed JSON and
+the parser schema version are stored on the trip. After a parser improvement:
+
+```bash
+fishing-log reparse --trip 12 --dry-run   # show field changes only
+fishing-log reparse --all                 # rebuild parsed data for every captured trip
+```
+
+Re-parsing rebuilds only what came from the parser (trip fields, parsed
+catches, tips, spots); hand-entered catches, GPS and comments are kept, and an
+unchanged result writes nothing.
+
+### Telegram bot
+
+Log trips by texting a bot from the water. It uses long polling, so it needs no
+public URL; run it on any machine that is online.
+
+1. In Telegram, open **@BotFather**, send `/newbot`, pick a name and a username
+   ending in `bot`. Copy the token it gives you.
+2. Put it in `.env`: `TELEGRAM_BOT_TOKEN=123456:ABC...` (never commit `.env`).
+3. Get your chat id: run `fishing-log bot --whoami`, then send your bot any
+   message within 60 seconds; it prints `TELEGRAM_ALLOWED_CHAT_ID=<id>`.
+4. Add that line to `.env`, plus `ANTHROPIC_API_KEY` for the parser.
+5. Run `fishing-log bot` (Ctrl-C stops it).
+
+Only the allowed chat id can use the bot; messages from anyone else are ignored
+and logged by chat id only. The token is redacted from logs.
+
+How a conversation works:
+
+- Send a trip report. The bot replies with a compact summary and questions.
+- Reply `ok` (or 👍) to save, or send a correction / answer; the draft is
+  re-parsed with the earlier messages as context. `/cancel` discards it.
+- A message within 3 hours of the last saved trip is offered as an update to
+  that trip; reply `ok` to merge or `new` for a separate trip. Set the window
+  with `TELEGRAM_MERGE_WINDOW_HOURS` or `fishing-log bot --merge-window-hours`.
+- Send a location pin to set the spot: the nearest known spot within 500 m
+  (`FISHING_LOG_SPOT_RADIUS_M`), otherwise a new spot with those coordinates,
+  flagged for review.
+- Send photos to attach them; they are stored under
+  `$FISHING_LOG_DATA_DIR/photos/` and linked to the trip (and to the catch when
+  the trip has a single catch group). A caption is parsed like a message.
+- `/status` shows the draft, `/retry` re-parses it (e.g. after an API error).
+
+Drafts are kept in the database, so restarting the bot loses nothing.
+
 ### Spots
 
 ```bash
 fishing-log spots load               # load/update $FISHING_LOG_DATA_DIR/spots.json (skipped if missing)
 fishing-log spots load seed/spots.example.json
 fishing-log spots find ej            # case-insensitive, fuzzy name/alias lookup
+fishing-log spots review             # placeholder spots created from messages/pins
 ```
+
+Unknown spots named in a message become placeholder spots without coordinates
+(`needs_review`). Add them to `spots.json` under the same name with coordinates
+and aliases, then `fishing-log spots load` clears the flag.
 
 Your real spot list is personal data: keep it in `FISHING_LOG_DATA_DIR`, outside
 the repo. `seed/spots.example.json` shows the format with fictional spots.
@@ -229,6 +293,8 @@ fishing-log db version
 | `condition_snapshots` | Hourly weather/marine conditions over each trip window |
 | `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
+| `trip_messages`, `trip_photos` | Raw messages (text and location pins) and photos per captured trip |
+| `bot_drafts`, `bot_seen_messages` | Telegram bot state: unconfirmed drafts and handled message ids |
 | `trip_conditions` (view) | Effective conditions: observed value wins, else API value |
 | `log_sheet` (view) | One row per trip in the Fishing Log sheet's 31 columns |
 
@@ -254,6 +320,8 @@ fishing-log/
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
+│   ├── capture.py       # Messages -> parsed trip -> DB; reparse
+│   ├── bot/             # Telegram bot (core.py logic, telegram_app.py adapter)
 ├── docs/schema.md       # Schema v2 and log_sheet column sources
 ├── tests/               # pytest suite
 ├── data/                # Default data directory (db + fits/)

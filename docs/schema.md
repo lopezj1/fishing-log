@@ -30,6 +30,27 @@ explicitly.
 | 3 | `0003_backfill_local_times.py` | Fills `tz`, `start_local`, `end_local` for migrated trips from their UTC times |
 | 4 | `0004_enrichment.sql` | Enrichment columns on `environmental_data` (weather code/condition, tide stages, high tides, station name, moon phase name, season), `condition_snapshots` table, views rebuilt |
 | 5 | `0005_xlsx_import.sql` | `trips.source_key` (unique), `trips.import_flags` (JSON), `trips.obs_moon_illumination_pct` / `obs_moon_phase`, `tips.source_key` (unique), for `import-xlsx` |
+| 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
+
+### Trip capture (0006)
+
+Trips created from messages (`fishing-log add`, Telegram bot) store their raw
+messages in `trip_messages` (ordered; `kind` text or location, `sent_at` UTC,
+`asked` = questions the bot asked before that message, pins keep the `spot_id`
+they resolved to). Raw text is the source of truth: `fishing-log reparse`
+re-runs the parser and rebuilds only the parser-owned parts: the trip columns
+in `pipeline.capture.PARSER_TRIP_COLS`, `observations` with `from_parser = 1`,
+`tips` with `trip_id` set, and `trip_spots`.
+
+ParsedTrip → schema v2: `trip.date/start_time/end_time` → `trip_date`,
+`start_local`/`end_local` (+ UTC, `tz`, `duration_hours`); `trip_type` (kayak →
+boat, noted in `notes`); `bait.present/type` → `bait_present`/`bait_type`;
+observed wind/sea/clarity/temps/sky → `obs_*`/`water_clarity`; catch and bait
+tide stages → `obs_tide`; notes, technique and extra observations → `notes`;
+`my_catches` → observations `who='me'`; `others` → `who='other'`; `lessons` →
+`tips` (trip's first spot, season from the date). The spot is looked up by
+name/alias (`find_spot`); an unknown one becomes a placeholder spot with
+`needs_review = 1` (coordinates from a location pin when there is one).
 
 v1 → v2 data mapping: trips keep id, times, GPS, location_name, notes, FIT
 path and station. `source` becomes `garmin` if a FIT path is set, otherwise
