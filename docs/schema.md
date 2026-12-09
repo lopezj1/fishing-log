@@ -29,6 +29,7 @@ explicitly.
 | 2 | `0002_schema_v2.sql` | Spots, trips rebuild (nullable lat/lon), trip_spots/trip_lures, observations (migrated from `catches`, which is dropped), tips, new env columns, views |
 | 3 | `0003_backfill_local_times.py` | Fills `tz`, `start_local`, `end_local` for migrated trips from their UTC times |
 | 4 | `0004_enrichment.sql` | Enrichment columns on `environmental_data` (weather code/condition, tide stages, high tides, station name, moon phase name, season), `condition_snapshots` table, views rebuilt |
+| 5 | `0005_xlsx_import.sql` | `trips.source_key` (unique), `trips.import_flags` (JSON), `trips.obs_moon_illumination_pct` / `obs_moon_phase`, `tips.source_key` (unique), for `import-xlsx` |
 | 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
 
 ### Trip capture (0006)
@@ -157,3 +158,36 @@ One row per trip, the sheet's 31 columns in order, in the sheet's units.
 Multi-valued cells (Spot, Lures, Weight, Tide, Species) are joined with `", "`.
 Local times use the UTC offset stored in `trips.start_local`. They are NULL
 when the trip has no local start time.
+
+## Workbook import (`fishing-log import-xlsx`)
+
+`pipeline/import_xlsx.py` maps each Log sheet column to the fields above
+(full table in its module docstring). Observed values go to the `obs_*`
+columns; the moon phase goes to `trips.obs_moon_illumination_pct` /
+`obs_moon_phase` (the `log_sheet` view still shows the API value only).
+Sunrise and Sunset are not stored: enrichment computes them, and the importer
+only uses them to repair end times.
+
+- **Idempotency**: `trips.source_key` hashes the sheet name, date, start time,
+  normalized Spot cell and the occurrence number of that combination;
+  `tips.source_key` hashes the sheet name and normalized note text. Existing
+  keys are skipped; a row edited since its import is reported
+  (`changed_since_import`) but not updated.
+- **Repairs** are listed per trip in `trips.import_flags` as
+  `{"category", "message", "original", ...}` objects and counted in the report:
+  `excel_date_range` (a typed "a-b" range that Excel stored as a date; midpoint
+  stored, wave-height ranges also kept in `obs_sea_state`), `range_value`,
+  `open_ended_value` ("NN+"), `time_missing_pm`, `time_overnight`,
+  `time_ambiguous`, `unknown_spot`, `spot_fuzzy_match`, `catch_qty_unknown`,
+  `catch_conflict`, `catch_mismatch`, `weight_lure_mismatch`, `unparsed_value`.
+- **Placeholder rows** (only date, season and times) are skipped with an
+  `incomplete_row` warning rather than imported as fishless trips.
+- **Unknown spots** become placeholder `spots` rows (no coordinates,
+  `confidence = 'low'`); add them to spots.json under the same name or as an
+  alias to fill them in.
+- **Tips**: each note row is a tip (`source = 'xlsx:<sheet>'`). Multi-cell
+  rows read as "label: text"; a short lone cell at the top of a block (or a
+  year / season phrase) is a heading prefixed to the notes below it. Season
+  comes from season words, a leading M/D date or month names; the spot from a
+  label naming a spot or the single spot the text mentions. FL Notes tips get
+  `conditions = {"region": "Florida"}`.
