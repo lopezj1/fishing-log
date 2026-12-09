@@ -135,6 +135,20 @@ Prompts for species, quantity, time caught, max weight (lb), lure and lure weigh
 
 ### Import legacy data
 
+**The Fishing Log workbook (.xlsx):**
+
+```bash
+fishing-log import-xlsx --dry-run     # report only (runs on a throwaway DB copy)
+fishing-log import-xlsx               # default: $FISHING_LOG_DATA_DIR/Fishing Log.xlsx
+fishing-log import-xlsx path/to/log.xlsx --verbose
+```
+
+The **Log** sheet becomes trips (with spots, lures and catches); the **Notes**
+and **FL Notes** sheets become tips (FL Notes tagged `region: Florida`). Re-runs
+skip rows already imported. The report lists imported/skipped rows and warnings
+by category (repaired Excel date ranges, guessed am/pm, unknown spots, ...).
+See `pipeline/import_xlsx.py` and docs/schema.md for the column mapping.
+
 **Trips from Google Sheets CSV:**
 
 ```bash
