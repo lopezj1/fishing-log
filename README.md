@@ -98,23 +98,30 @@ Already-ingested files are skipped automatically.
 
 ### Enrich with environmental data
 
-Fetches weather, tides, and solar data for each trip using free public APIs (no API keys required):
+Fetches weather and tides for each trip from free public APIs (no API keys required) and computes sun, moon and season locally:
 
 ```bash
 # Enrich all trips missing environmental data
 fishing-log enrich --all
 
-# Enrich a specific trip
+# Recompute every trip, including ones already enriched
+fishing-log enrich --all --refresh
+
+# Enrich (or re-enrich) a specific trip
 fishing-log enrich 42
 ```
+
+Besides the per-trip summary, `enrich` stores hourly condition snapshots over
+the trip window (`db.conditions_at(trip_id, ts)` returns the conditions at,
+say, a catch time) and fills the tide stage of timed observations that have none.
 
 **APIs used:**
 | Data | Source |
 |---|---|
-| Weather (wind, temp, pressure, clouds, rain) | [Open-Meteo Archive](https://open-meteo.com/) |
+| Weather (wind, gust, temp, pressure, clouds, rain, WMO condition) | [Open-Meteo Archive / Historical Forecast](https://open-meteo.com/) |
 | Water temp, wave height | [Open-Meteo Marine](https://marine-api.open-meteo.com/) |
-| Tide predictions (high/low) | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
-| Sunrise, sunset, solar noon | [sunrise-sunset.org](https://sunrise-sunset.org/api) |
+| Tide predictions (high/low), station name | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
+| Sunrise, sunset, solar noon, moon illumination and phase, season | computed locally with [ephem](https://rhodesmill.org/pyephem/) |
 
 ### Log catches
 
@@ -205,6 +212,7 @@ fishing-log db version
 | `trip_spots`, `trip_lures` | Ordered spots and lures (with oz) per trip |
 | `observations` | My catches, others' catches and reports — species, qty, max weight, lure, lure oz |
 | `environmental_data` | One row per trip — API weather, tides, solar, marine conditions |
+| `condition_snapshots` | Hourly weather/marine conditions over each trip window |
 | `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
 | `trip_conditions` (view) | Effective conditions: observed value wins, else API value |
@@ -226,7 +234,7 @@ fishing-log/
 │   ├── localtime.py     # Timezone helpers
 │   ├── ingest_fit.py    # Garmin FIT file decoder
 │   ├── stations.py      # Spot-based NOAA tide station lookup
-│   ├── fetch_env.py     # External API calls (weather, tides, solar)
+│   ├── fetch_env.py     # External API calls (weather, tides) + local astronomy
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── import_sheets.py # Legacy Google Sheets CSV import

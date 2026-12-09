@@ -28,6 +28,7 @@ explicitly.
 | 1 | `0001_initial.sql` | Original FIT-centric schema (`IF NOT EXISTS`, so pre-runner DBs at `user_version = 0` pass through) |
 | 2 | `0002_schema_v2.sql` | Spots, trips rebuild (nullable lat/lon), trip_spots/trip_lures, observations (migrated from `catches`, which is dropped), tips, new env columns, views |
 | 3 | `0003_backfill_local_times.py` | Fills `tz`, `start_local`, `end_local` for migrated trips from their UTC times |
+| 4 | `0004_enrichment.sql` | Enrichment columns on `environmental_data` (weather code/condition, tide stages, high tides, station name, moon phase name, season), `condition_snapshots` table, views rebuilt |
 
 v1 → v2 data mapping: trips keep id, times, GPS, location_name, notes, FIT
 path and station. `source` becomes `garmin` if a FIT path is set, otherwise
@@ -45,7 +46,8 @@ row becomes one `observations` row with `who='me'`, `qty=1`,
 | `trip_spots` | Ordered spots per trip (multi-spot trips) |
 | `trip_lures` | Ordered lures used per trip with `lure_oz` |
 | `observations` | Catches and reports: `who` (me/other/report), `species`, `qty`, `max_weight_lb`, `max_length_in`, `lure`, `lure_oz`, `kept`, `observed_at` (UTC), `tide_stage`, optional `spot_id`, `notes` |
-| `environmental_data` | API values per trip (SI units). v2 adds `wind_gust_mps`, `moon_illumination_pct`, `high_tide_utc` (not yet filled by `fetch_env`) |
+| `environmental_data` | API and computed values per trip (SI units, UTC). See below |
+| `condition_snapshots` | Hourly conditions over the trip window: `ts` (UTC, on the hour, from the hour at/before start to the hour at/after end), `wind_speed_mps`, `wind_direction_deg`, `wind_gust_mps`, `air_temp_c`, `pressure_msl_hpa`, `cloudcover_pct`, `precipitation_mm`, `weather_code`, plus `wave_height_m` and `water_temp_c` (SST) when the Marine API covers the point. Unique per (`trip_id`, `ts`) |
 | `tips` | `text`, optional `spot_id`, `season`, `conditions` (JSON object), `source` |
 | `gps_track` | FIT track points (unchanged) |
 
@@ -55,7 +57,38 @@ Helpers in `pipeline/db.py`: `connect()` (connection context manager),
 difflib fuzzy, all case-insensitive), `resolve_spots()` (comma-separated Spot
 cells), `load_spots()`, `insert_trip(trip, spot_ids)`, `add_trip_lures`,
 `insert_observation` / `get_observations`, `insert_tip` / `query_tips`,
-`effective_conditions`, `log_sheet`.
+`effective_conditions`, `log_sheet`, `get_env`, `replace_condition_snapshots` /
+`get_condition_snapshots`, and `conditions_at(trip_id, ts)` (the snapshot
+nearest a timestamp such as an observation's `observed_at`, or None if none is
+within 90 minutes).
+
+### `environmental_data`
+
+Filled by `fishing-log enrich` (`pipeline/fetch_env.py`; derivations in
+`pipeline/derive_metrics.py`). `enrich --all` handles trips without a row;
+`--all --refresh` recomputes every trip; `enrich <id>` always recomputes. On a
+recompute, if one API fails, the previously stored values for that source are
+kept.
+
+| Group | Columns | How |
+|---|---|---|
+| Weather (Open-Meteo) | `wind_speed_mps`, `air_temp_c` (means), `wind_direction_deg` (circular mean) / `wind_cardinal`, `wind_gust_mps` (max), `cloudcover_pct`, `precipitation_mm` (sum), `pressure_msl_hpa` (at midpoint), `pressure_3h_before`, `pressure_trend`, `weather_category` | Hourly values within the trip window |
+| | `weather_code`, `weather_condition` | Most severe WMO code in the window (same rule as Open-Meteo's daily code) and its label, e.g. `Partly cloudy`, `Light rain`, `Thunderstorm` |
+| Marine (Open-Meteo) | `water_temp_c`, `wave_height_m` | Means over the window |
+| Tides (NOAA hilo) | `tide_station_id`, `tide_station_name` | Station used (trip's own, else first spot's). Name from the spots gazetteer, else NOAA metadata API |
+| | `tide_stage_start`, `tide_stage` (midpoint), `tide_stage_end` | `incoming` / `slack high` / `outgoing` / `slack low`. Slack = within `derive_metrics.SLACK_WINDOW` (30 min, inclusive) of a predicted high/low; otherwise incoming after a low, outgoing after a high |
+| | `hours_from_high_start`, `hours_from_high`, `hours_from_high_end` | Signed hours from the nearest high: negative before it, positive after |
+| | `high_tide_utc`, `high_tides_utc` | The high nearest the trip midpoint; JSON array of all highs on the trip's local date |
+| | `tide_phase`, `mins_to_next_high`, `mins_to_next_low` | Legacy rising/falling at midpoint (kept for `analyze`) |
+| Astronomy (ephem, local) | `sunrise_utc`, `sunset_utc`, `solar_noon_utc` | For the trip's local date; NULL sunrise/sunset during polar day/night |
+| | `trip_sun_phase` | pre-dawn / dawn / morning / afternoon / dusk / night at midpoint |
+| | `moon_illumination_pct`, `moon_phase_name` | At midpoint. Name from moon–sun elongation in eight 45° sectors (New Moon, Waxing Crescent, First Quarter, ...) |
+| | `season` | Meteorological season of the local date, flipped south of the equator |
+| | `tide_type` | spring/neap (within 2 days of new/full moon) |
+
+`enrich` also sets `observations.tide_stage` for the trip's observations that
+have an `observed_at` inside the predictions' range and no stage yet (stages
+you entered are never overwritten).
 
 When a trip has no GPS, `get_trip()` falls back to its first spot's lat/lon
 and NOAA station, so `enrich` works for spot-only trips.
@@ -69,20 +102,20 @@ One row per trip, the sheet's 31 columns in order, in the sheet's units.
 | # | Column | Source | Expression |
 |---|---|---|---|
 | 1 | Date | manual | `trips.trip_date` |
-| 2 | Season | derived | `trips.season` if set, else from month (Dec–Feb Winter, Mar–May Spring, Jun–Aug Summer, Sep–Nov Fall) |
+| 2 | Season | derived | `trips.season` if set, else `environmental_data.season`, else from month (Dec–Feb Winter, Mar–May Spring, Jun–Aug Summer, Sep–Nov Fall) |
 | 3 | Start Time | manual | `trips.start_local` → HH:MM |
 | 4 | End Time | manual | `trips.end_local` → HH:MM |
-| 5 | Sunrise | API | `environmental_data.sunrise_utc` → local HH:MM |
-| 6 | Sunset | API | `environmental_data.sunset_utc` → local HH:MM |
-| 7 | Condition | observed → API | `obs_condition` / `weather_category` |
+| 5 | Sunrise | derived | `environmental_data.sunrise_utc` → local HH:MM |
+| 6 | Sunset | derived | `environmental_data.sunset_utc` → local HH:MM |
+| 7 | Condition | observed → API | `obs_condition` / `weather_condition` / `weather_category` |
 | 8 | Wind Direction | observed → API | `obs_wind_dir` / `wind_cardinal` |
 | 9 | Wind Speed (Avg) | observed → API | `obs_wind_speed_mph` / `wind_speed_mps` × 2.23694 (mph) |
 | 10 | Wind Gust | observed → API | `obs_wind_gust_mph` / `wind_gust_mps` × 2.23694 (mph) |
 | 11 | Wave Height | observed → API | `obs_wave_height_ft` / `wave_height_m` × 3.28084 (ft), else `obs_sea_state` text |
-| 12 | Moon Phase (%) | API/derived | `environmental_data.moon_illumination_pct` |
-| 13 | Tide | observed → API | `obs_tide` (comma-separated) / `tide_phase` |
+| 12 | Moon Phase (%) | derived | `environmental_data.moon_illumination_pct`, rounded to a whole percent |
+| 13 | Tide | observed → API | `obs_tide` (comma-separated) / `tide_stage` (midpoint) / legacy `tide_phase` |
 | 14 | High Tide Time | observed → API/derived | `obs_high_tide_time`, else `high_tide_utc`, else trip midpoint + `mins_to_next_high`, as local HH:MM |
-| 15 | High Tide Location | observed → derived → API | `obs_high_tide_location` / first spot's `noaa_tide_station_name` / `tide_station_id` |
+| 15 | High Tide Location | observed → API → derived | `obs_high_tide_location` / `tide_station_name` / first spot's `noaa_tide_station_name` / `tide_station_id` |
 | 16 | Barometer | observed → API | `obs_barometer_inhg` / `pressure_msl_hpa` × 0.02953 (inHg) |
 | 17 | Water Temp | observed → API | `obs_water_temp_f` / `water_temp_c` → °F |
 | 18 | Ambient Temp | observed → API | `obs_air_temp_f` / `air_temp_c` → °F |
