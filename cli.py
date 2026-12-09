@@ -16,6 +16,10 @@ Usage:
   python cli.py db migrate
   python cli.py spots load [path]
   python cli.py spots find <name-or-alias>
+  python cli.py spots review
+  python cli.py add "<text>" [--sent-at ISO] [--trip ID] [--yes]
+  python cli.py reparse --trip ID | --all [--dry-run]
+  python cli.py bot [--whoami]
 """
 
 import argparse
@@ -138,6 +142,155 @@ def cmd_parse(args):
     print(json.dumps(parsed.model_dump(mode="json"), indent=2))
 
 
+def _parse_errors():
+    import anthropic
+    from pipeline.parser import ParserError
+    return (ParserError, anthropic.AnthropicError, ValueError)
+
+
+def cmd_add(args):
+    """Parse a trip message, show it, confirm (or correct), save (#54)."""
+    from pipeline import capture
+    from pipeline.bot.core import classify
+    from pipeline.parser.context import resolve_sent_at
+
+    tz = args.tz or capture.default_tz()
+    with db.connect() as conn:
+        dup = conn.execute("SELECT trip_id FROM trip_messages WHERE kind='text' AND text=?",
+                           (args.text.strip(),)).fetchone()
+    if dup and not args.force:
+        print(f"ERROR: this exact message is already stored on trip {dup[0]} "
+              "(use --force to add it anyway).", file=sys.stderr)
+        sys.exit(1)
+
+    earlier = []
+    if args.trip is not None:
+        trip = db.get_trip(args.trip)
+        if trip is None or not trip.get("parsed_json"):
+            print(f"ERROR: trip {args.trip} not found or not created from a message.",
+                  file=sys.stderr)
+            sys.exit(1)
+        tz = trip["tz"] or tz
+        earlier = capture.load_messages(args.trip)
+
+    sent = capture.utc_iso(resolve_sent_at(args.sent_at, tz))
+    messages = [capture.RawMessage(text=args.text, sent_at=sent, source="manual")]
+    while True:
+        try:
+            parsed = capture.parse_messages(earlier + messages, capture.default_parse_fn, tz)
+        except _parse_errors() as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        spot = capture.describe_spot(parsed, earlier + messages)
+        print()
+        print(capture.format_summary(parsed, spot))
+        qs = capture.questions(parsed)
+        if qs:
+            print("Questions:")
+            for q in qs:
+                print(f"  - {q}")
+        if args.yes:
+            break
+        try:
+            answer = input("\nSave? [y]es / [n]o / or type a correction: ").strip()
+        except EOFError:
+            answer = "n"
+        action = classify(answer)
+        if action == "confirm":
+            break
+        if action == "cancel" or answer.lower() in ("n", "no", "q", "quit", ""):
+            print("Not saved.")
+            return
+        messages.append(capture.RawMessage(text=answer, sent_at=capture.utc_iso(),
+                                           asked=qs, source="manual"))
+
+    if args.trip is not None:
+        trip_id = capture.merge_into_trip(args.trip, messages, parsed, source="manual")
+        print(f"Updated trip {trip_id}.")
+    else:
+        trip_id = capture.save_new_trip(messages, parsed, "manual", tz=tz)
+        print(f"Saved trip {trip_id}.")
+    if not args.no_enrich:
+        ok, msg = capture.enrich_best_effort(trip_id)
+        print(f"Enrichment: {msg}.")
+
+
+def cmd_reparse(args):
+    """Re-run the parser over stored raw messages (#56)."""
+    from pipeline import capture
+
+    if args.trip is None and not args.all:
+        print("ERROR: Provide --trip ID or --all")
+        sys.exit(1)
+    ids = [args.trip] if args.trip is not None else capture.captured_trip_ids()
+    changed = failed = 0
+    for trip_id in ids:
+        try:
+            result = capture.reparse_trip(trip_id, dry_run=args.dry_run)
+        except _parse_errors() as e:
+            print(f"trip {trip_id}: ERROR {e}")
+            failed += 1
+            continue
+        if result.skipped:
+            print(f"trip {trip_id}: skipped ({result.skipped})")
+            continue
+        if not result.changes:
+            print(f"trip {trip_id}: unchanged")
+            continue
+        changed += 1
+        verb = "would change" if args.dry_run else "updated"
+        print(f"trip {trip_id}: {verb} ({len(result.changes)} field(s))")
+        for line in result.changes:
+            print(f"    {line}")
+        if result.written and not args.no_enrich and \
+                any(c.startswith("trip.") for c in result.changes):
+            ok, msg = capture.enrich_best_effort(trip_id)
+            print(f"    enrichment: {msg}")
+    print(f"{len(ids)} trip(s): {changed} changed, {failed} failed"
+          + (" (dry run, nothing written)" if args.dry_run else ""))
+
+
+def cmd_bot(args):
+    """Run the Telegram capture bot with long polling (#57)."""
+    import os
+    from datetime import timedelta
+
+    from pipeline.bot import telegram_app
+    from pipeline.bot.core import CaptureBot
+
+    if args.whoami:
+        token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+        if not token:
+            print("ERROR: TELEGRAM_BOT_TOKEN is not set. Create a bot with @BotFather and "
+                  "put the token in .env.", file=sys.stderr)
+            sys.exit(1)
+        print("Send any message to your bot in Telegram now (waiting up to 60 s)...")
+        try:
+            chats = telegram_app.whoami(token)
+        except telegram_app.ConfigError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        if not chats:
+            print("No messages received. Send the bot a message and try again.")
+            sys.exit(1)
+        for chat_id, name in chats:
+            print(f"chat id {chat_id} ({name}) -> TELEGRAM_ALLOWED_CHAT_ID={chat_id}")
+        return
+
+    try:
+        telegram_app.load_settings()
+    except telegram_app.ConfigError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("WARNING: ANTHROPIC_API_KEY is not set; parsing will fail unless another "
+              "Anthropic credential is configured.", file=sys.stderr)
+    window = (timedelta(hours=args.merge_window_hours)
+              if args.merge_window_hours is not None else None)
+    print("Bot running (long polling). Ctrl-C to stop.")
+    telegram_app.run(CaptureBot(merge_window=window))
+
+
 def cmd_db(args):
     if args.db_command == "migrate":
         before, after = db.migrate(verbose=True)
@@ -155,6 +308,13 @@ def cmd_spots(args):
         n = db.load_spots(path)
         if n:
             print(f"Loaded {n} spot(s) from {path}.")
+            # Placeholder spots now described in the seed file count as reviewed.
+            import json
+            names = [s["name"] for s in json.loads(path.read_text(encoding="utf-8"))
+                     if isinstance(s, dict) and s.get("name")]
+            with db.connect() as conn:
+                conn.executemany("UPDATE spots SET needs_review=0 WHERE name=?",
+                                 [(nm,) for nm in names])
     elif args.spots_command == "find":
         spot = db.find_spot(args.query)
         if spot is None:
@@ -164,6 +324,18 @@ def cmd_spots(args):
         print(f"#{spot.id} {spot.name} ({spot.type or '?'}) aliases: {aliases}")
         print(f"  lat/lon: {spot.lat}, {spot.lon}  tide station: "
               f"{spot.noaa_tide_station or '-'} {spot.noaa_tide_station_name or ''}")
+    elif args.spots_command == "review":
+        with db.connect() as conn:
+            rows = conn.execute("SELECT id, name, lat, lon FROM spots WHERE needs_review=1 "
+                                "ORDER BY id").fetchall()
+        if not rows:
+            print("No spots need review.")
+        for r in rows:
+            where = f"{r['lat']:.5f}, {r['lon']:.5f}" if r["lat"] is not None else "no coordinates"
+            print(f"#{r['id']} {r['name']} ({where})")
+        if rows:
+            print("Add them (same name, with coordinates and aliases) to spots.json and run "
+                  "`fishing-log spots load`; that clears the flag.")
 
 
 def main():
@@ -255,6 +427,37 @@ def main():
     p_spots_load.add_argument("path", nargs="?", help="Path to spots JSON")
     p_spots_find = spots_sub.add_parser("find", help="Look up a spot by name or alias")
     p_spots_find.add_argument("query", help="Spot name or alias (fuzzy)")
+    spots_sub.add_parser("review", help="List placeholder spots created from messages/pins")
+
+    # add
+    p_add = sub.add_parser(
+        "add", help="Parse a trip message, show the result, confirm or correct, and save it"
+    )
+    p_add.add_argument("text", help="Trip message text (quote it)")
+    p_add.add_argument("--sent-at", help="When the message was sent (ISO 8601; naive = "
+                       "local --tz). Default: now")
+    p_add.add_argument("--tz", help="Local timezone (default: FISHING_LOG_TZ or America/New_York)")
+    p_add.add_argument("--trip", type=int, help="Add as a follow-up to this captured trip")
+    p_add.add_argument("--yes", "-y", action="store_true", help="Save without asking")
+    p_add.add_argument("--force", action="store_true", help="Save even if the text is already stored")
+    p_add.add_argument("--no-enrich", action="store_true", help="Skip environmental enrichment")
+
+    # reparse
+    p_reparse = sub.add_parser(
+        "reparse", help="Re-run the parser over stored raw messages and rebuild parsed data"
+    )
+    p_reparse.add_argument("--trip", type=int, help="Trip ID")
+    p_reparse.add_argument("--all", action="store_true", help="Every trip with stored messages")
+    p_reparse.add_argument("--dry-run", action="store_true", help="Show changes, write nothing")
+    p_reparse.add_argument("--no-enrich", action="store_true",
+                           help="Do not re-run enrichment when trip fields change")
+
+    # bot
+    p_bot = sub.add_parser("bot", help="Run the Telegram capture bot (long polling)")
+    p_bot.add_argument("--whoami", action="store_true",
+                       help="Print the chat id of whoever messages the bot, then exit")
+    p_bot.add_argument("--merge-window-hours", type=float,
+                       help="Follow-up merge window (default: TELEGRAM_MERGE_WINDOW_HOURS or 3)")
 
     args = parser.parse_args()
 
@@ -272,6 +475,9 @@ def main():
         "parse": cmd_parse,
         "db": cmd_db,
         "spots": cmd_spots,
+        "add": cmd_add,
+        "reparse": cmd_reparse,
+        "bot": cmd_bot,
     }
 
     dispatch[args.command](args)

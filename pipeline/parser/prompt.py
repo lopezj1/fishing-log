@@ -70,6 +70,10 @@ Corrections
 set message_kind to 'correction'. When the PREVIOUS MESSAGE is provided, output the \
 full corrected trip (previous report with the correction applied). Without it, output \
 only the corrected fields.
+- The PREVIOUS MESSAGE may hold several earlier messages about the same trip, with \
+"[Asked: ...]" lines showing questions the angler was asked. A follow-up that adds \
+details or answers a question ("forgot to say...", "also...", "started at 6") is \
+handled like a correction: output the full combined trip.
 
 Uncertainties
 - List only things that matter for the log and that you could not determine or had \
