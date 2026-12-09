@@ -21,6 +21,8 @@ Usage:
   python cli.py add "<text>" [--sent-at ISO] [--trip ID] [--yes]
   python cli.py reparse --trip ID | --all [--dry-run]
   python cli.py bot [--whoami]
+  python cli.py similar --trip ID [-n 5] [--json]
+  python cli.py similar --spot NAME [--at "YYYY-MM-DD HH:MM"] [-n 5] [--json]
 """
 
 import argparse
@@ -304,6 +306,28 @@ def cmd_bot(args):
     telegram_app.run(CaptureBot(merge_window=window))
 
 
+def cmd_similar(args):
+    import json
+
+    from pipeline import similar
+
+    try:
+        weights = similar.load_weights()
+        if args.trip is not None:
+            target, matches = similar.similar_to_trip(args.trip, args.n, weights=weights)
+        else:
+            at = similar.parse_at(args.at) if args.at else None
+            target = similar.conditions_for(args.spot, at, fetch=not args.offline)
+            matches = similar.similar_to_conditions(target, args.n, weights=weights)
+    except (LookupError, ValueError) as exc:
+        print(exc.args[0] if exc.args else exc, file=sys.stderr)
+        sys.exit(1)
+    if args.json:
+        print(json.dumps(similar.to_json(target, matches, weights), indent=2))
+    else:
+        print(similar.format_table(target, matches))
+
+
 def cmd_db(args):
     if args.db_command == "migrate":
         before, after = db.migrate(verbose=True)
@@ -486,7 +510,23 @@ def main():
     p_bot.add_argument("--merge-window-hours", type=float,
                        help="Follow-up merge window (default: TELEGRAM_MERGE_WINDOW_HOURS or 3)")
 
+    # similar
+    p_similar = sub.add_parser(
+        "similar", help="Past trips with the most similar conditions, and how they went"
+    )
+    target = p_similar.add_mutually_exclusive_group(required=True)
+    target.add_argument("--trip", type=int, help="Compare with this trip")
+    target.add_argument("--spot", help="Spot name or alias (with --at; default: now)")
+    p_similar.add_argument("--at", help='Local time at the spot, "YYYY-MM-DD HH:MM" '
+                           "(default: now). Future times use the weather forecast")
+    p_similar.add_argument("-n", type=int, default=5, help="How many trips to show (default 5)")
+    p_similar.add_argument("--json", action="store_true", help="Machine-readable output")
+    p_similar.add_argument("--offline", action="store_true",
+                           help="With --spot: skip tide/weather lookups (sun, moon, season only)")
+
     args = parser.parse_args()
+    if args.command == "similar" and args.at and args.trip is not None:
+        parser.error("--at goes with --spot, not --trip")
 
     # Every command works against the latest schema; `db migrate` reports itself.
     if args.command != "db":
@@ -506,6 +546,7 @@ def main():
         "add": cmd_add,
         "reparse": cmd_reparse,
         "bot": cmd_bot,
+        "similar": cmd_similar,
     }
 
     dispatch[args.command](args)
