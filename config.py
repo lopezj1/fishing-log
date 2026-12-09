@@ -1,10 +1,18 @@
 """
 Central configuration for the fishing log pipeline.
-Edit this file to match your fishing locations and preferences.
+
+Settings come from environment variables, optionally set in ``<repo>/.env``
+(gitignored; see ``.env.example``). This module is the single typed access
+point: code reads ``config.X`` and never ``os.environ`` directly.
+
+Personal data (spots, NOAA stations, aliases) does not belong here: it lives in
+``$FISHING_LOG_DATA_DIR/spots.json`` and is loaded with ``fishing-log spots load``.
 """
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Mapping, Optional
 
 from dotenv import load_dotenv
 
@@ -13,52 +21,90 @@ BASE_DIR = Path(__file__).parent
 # Load secrets and settings from <repo>/.env (gitignored). Variables already set
 # in the real environment win, so tests and one-off overrides still work.
 load_dotenv(BASE_DIR / ".env", override=False)
-DATA_DIR = Path(os.environ.get("FISHING_LOG_DATA_DIR", BASE_DIR / "data"))
+
+TEMP_UNITS = ("C", "F")
+SPEED_UNITS = ("mps", "mph", "knots")
+LENGTH_UNITS = ("cm", "in")
+WEIGHT_UNITS = ("kg", "lb")
+
+
+def _get(env: Mapping[str, str], name: str) -> Optional[str]:
+    """Value of ``name`` with surrounding whitespace removed; blank means unset."""
+    value = (env.get(name) or "").strip()
+    return value or None
+
+
+def _choice(env: Mapping[str, str], name: str, default: str,
+            allowed: tuple[str, ...]) -> str:
+    value = _get(env, name)
+    if value is None:
+        return default
+    for option in allowed:
+        if value.lower() == option.lower():
+            return option
+    raise ValueError(f"{name}={value!r}: expected one of {', '.join(allowed)}")
+
+
+def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
+    value = _get(env, name)
+    if value is None:
+        return default
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError(f"{name}={value!r}: expected a number") from None
+    if number < 0:
+        raise ValueError(f"{name}={value!r}: must not be negative")
+    return number
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    # IANA timezone for trips without GPS or spot coordinates.
+    default_tz: str
+    # NOAA CO-OPS station used when neither the trip's spots nor a nearby spot
+    # provide one. None skips tide enrichment for such trips.
+    default_noaa_station: Optional[str]
+    # A GPS trip is attached to the nearest spot within this distance.
+    spot_match_radius_km: float
+    # Display units for analysis output only; the database stores SI.
+    display_temp_unit: str
+    display_speed_unit: str
+    display_length_unit: str
+    display_weight_unit: str
+
+    @classmethod
+    def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
+        env = os.environ if env is None else env
+        data_dir = _get(env, "FISHING_LOG_DATA_DIR")
+        return cls(
+            data_dir=Path(data_dir).expanduser() if data_dir else BASE_DIR / "data",
+            # FISHING_LOG_TZ is the older name used by the trip parser.
+            default_tz=(_get(env, "DEFAULT_TZ") or _get(env, "FISHING_LOG_TZ")
+                        or "America/New_York"),
+            default_noaa_station=_get(env, "DEFAULT_NOAA_STATION"),
+            spot_match_radius_km=_positive_float(env, "SPOT_MATCH_RADIUS_KM", 10.0),
+            display_temp_unit=_choice(env, "DISPLAY_TEMP_UNIT", "F", TEMP_UNITS),
+            display_speed_unit=_choice(env, "DISPLAY_SPEED_UNIT", "mph", SPEED_UNITS),
+            display_length_unit=_choice(env, "DISPLAY_LENGTH_UNIT", "in", LENGTH_UNITS),
+            display_weight_unit=_choice(env, "DISPLAY_WEIGHT_UNIT", "lb", WEIGHT_UNITS),
+        )
+
+
+settings = Settings.from_env()
+
+# Module-level names kept for existing ``config.X`` callers.
+DATA_DIR = settings.data_dir
 FITS_DIR = DATA_DIR / "fits"
 DB_PATH = DATA_DIR / "fishing_log.db"
 REPORTS_DIR = BASE_DIR / "reports"
 
-# ---------------------------------------------------------------------------
-# NOAA Tide Stations
-# Map location names (used in trips.location_name) to NOAA CO-OPS station IDs.
-# Find station IDs at: https://tidesandcurrents.noaa.gov/stations.html
-# ---------------------------------------------------------------------------
-NOAA_STATION_IDS: dict[str, str] = {
-    "Chesapeake Bay": "8638610",    # Sewells Point, VA
-    "Outer Banks": "8654467",       # Hatteras Inlet, NC
-    "Cape Cod": "8443970",          # Boston, MA (nearest major)
-    "Florida Keys": "8724580",      # Key West, FL
-    "Gulf of Mexico": "8771341",    # Galveston, TX
-    # Add your spots:
-    # "Your Location": "NOAA_STATION_ID",
-}
+DEFAULT_TZ = settings.default_tz
+DEFAULT_NOAA_STATION = settings.default_noaa_station
+SPOT_MATCH_RADIUS_KM = settings.spot_match_radius_km
 
-# ---------------------------------------------------------------------------
-# Location Coordinates
-# Map location names to (lat, lon) tuples for GPS-less legacy import.
-# Must include every location used in imported trips.csv files.
-# ---------------------------------------------------------------------------
-LOCATION_COORDS: dict[str, tuple[float, float]] = {
-    "Chesapeake Bay": (37.0, -76.3),
-    "Outer Banks":    (35.9, -75.7),
-    "Cape Cod":       (41.8, -70.1),
-    "Florida Keys":   (24.7, -81.1),
-    "Gulf of Mexico": (27.5, -90.5),
-    # Add your spots:
-    # "Your Location": (lat, lon),
-}
-
-# Timezone used for trips without GPS or spot coordinates (all-NJ log).
-DEFAULT_TZ = "America/New_York"
-
-# Default NOAA station to use when location_name is not in the map above.
-# Set to None to skip tide enrichment when station can't be determined.
-DEFAULT_NOAA_STATION: str | None = None
-
-# ---------------------------------------------------------------------------
-# Unit preferences (used in display / analysis output only; DB stores SI)
-# ---------------------------------------------------------------------------
-DISPLAY_TEMP_UNIT = "F"       # "C" or "F"
-DISPLAY_SPEED_UNIT = "mph"    # "mps" or "mph" or "knots"
-DISPLAY_LENGTH_UNIT = "in"    # "cm" or "in"
-DISPLAY_WEIGHT_UNIT = "lb"    # "kg" or "lb"
+DISPLAY_TEMP_UNIT = settings.display_temp_unit
+DISPLAY_SPEED_UNIT = settings.display_speed_unit
+DISPLAY_LENGTH_UNIT = settings.display_length_unit
+DISPLAY_WEIGHT_UNIT = settings.display_weight_unit

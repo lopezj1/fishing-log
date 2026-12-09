@@ -9,36 +9,18 @@ import csv
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
-import config
-from pipeline import db
-from pipeline.ingest_fit import _nearest_station
+from pipeline import db, stations
+from pipeline.localtime import resolve_tz
 from pipeline.models import Trip
-
-
-def _resolve_timezone(lat: float, lon: float) -> str:
-    """Return IANA timezone string for a lat/lon, fallback to UTC."""
-    try:
-        from timezonefinder import TimezoneFinder
-        tz = TimezoneFinder().timezone_at(lat=lat, lng=lon)
-        return tz or "UTC"
-    except Exception:
-        return "UTC"
 
 
 def _local_to_utc(time_str: str, trip_date: str, tz_str: str) -> Optional[str]:
     """Convert 'HH:MM' local time + trip_date to UTC ISO 8601 string."""
     try:
-        from zoneinfo import ZoneInfo
-    except ImportError:
-        try:
-            from backports.zoneinfo import ZoneInfo  # type: ignore
-        except ImportError:
-            ZoneInfo = None
-
-    try:
         dt = datetime.strptime(f"{trip_date} {time_str}", "%Y-%m-%d %H:%M")
-        if ZoneInfo and tz_str and tz_str != "UTC":
+        if tz_str and tz_str != "UTC":
             dt = dt.replace(tzinfo=ZoneInfo(tz_str))
         else:
             dt = dt.replace(tzinfo=timezone.utc)
@@ -53,8 +35,8 @@ def import_trips_csv(csv_path: Path) -> list[int]:
 
     Expected columns (order doesn't matter, header required):
       date            YYYY-MM-DD (required)
-      location_name   A spot name/alias from the spots table, or a key in
-                      config.LOCATION_COORDS (required)
+      location_name   A spot name or alias from the spots table (required;
+                      load spots with `fishing-log spots load`)
       start_time      HH:MM local (optional)
       end_time        HH:MM local (optional)
       duration_hours  Float; computed from start/end if blank (optional)
@@ -77,24 +59,21 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 continue
 
             spot = db.find_spot(location_name)
-            coords = config.LOCATION_COORDS.get(location_name)
-            if coords is None and spot is not None and spot.lat is not None:
-                coords = (spot.lat, spot.lon)
-            if coords is None:
+            if spot is None:
                 print(
-                    f"  Row {i}: SKIPPED — location '{location_name}' not found in "
-                    "spots or config.LOCATION_COORDS"
+                    f"  Row {i}: SKIPPED — location '{location_name}' is not a spot "
+                    "name or alias (add it to spots.json and run `fishing-log spots load`)"
                 )
                 continue
 
-            lat, lon = coords
+            lat, lon = spot.lat, spot.lon
 
             if db.trip_exists_for_date_location(trip_date, location_name):
                 print(f"  Row {i}: SKIPPED — trip already exists ({trip_date} / {location_name})")
                 continue
 
-            # Resolve timezone once per location
-            tz_str = _resolve_timezone(lat, lon)
+            # Spot timezone; config.DEFAULT_TZ when the spot has no coordinates
+            tz_str = resolve_tz(lat, lon)
 
             start_raw = row.get("start_time", "").strip()
             end_raw = row.get("end_time", "").strip()
@@ -123,18 +102,11 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 except ValueError:
                     pass
             elif start_raw and end_raw and start_utc != end_utc:
-                try:
-                    from datetime import timedelta
-                    from zoneinfo import ZoneInfo
-                    fmt = "%Y-%m-%dT%H:%M:%S%z"
-                    # isoformat strings include offset like +00:00; fromisoformat handles this
-                    s = datetime.fromisoformat(start_utc)
-                    e = datetime.fromisoformat(end_utc)
-                    duration_hours = (e - s).total_seconds() / 3600.0
-                except Exception:
-                    pass
+                s = datetime.fromisoformat(start_utc)
+                e = datetime.fromisoformat(end_utc)
+                duration_hours = (e - s).total_seconds() / 3600.0
 
-            noaa_station = (spot.noaa_tide_station if spot else None) or _nearest_station(lat, lon)
+            noaa_station = stations.resolve_station([spot], lat, lon)
             water_body = row.get("water_body", "").strip() or "saltwater"
             notes = row.get("notes", "").strip() or None
 
@@ -153,7 +125,7 @@ def import_trips_csv(csv_path: Path) -> list[int]:
                 source="xlsx",
             )
 
-            trip_id = db.insert_trip(trip, spot_ids=[spot.id] if spot else None)
+            trip_id = db.insert_trip(trip, spot_ids=[spot.id])
             inserted_ids.append(trip_id)
             dur_str = f"{duration_hours:.2f}h" if duration_hours is not None else "duration unknown"
             print(f"  Row {i}: IMPORTED trip_id={trip_id} — {trip_date} @ {location_name} ({dur_str})")
