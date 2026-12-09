@@ -18,8 +18,8 @@ from typing import Any, Iterator, NamedTuple, Optional
 import config
 from pipeline.localtime import local_to_utc, localize, resolve_tz, utc_to_local
 from pipeline.models import (
-    CONFIDENCE_LEVELS, SPOT_TYPES, ConditionSnapshot, EnvironmentalData, Observation, Spot,
-    Tip, Trip,
+    CONFIDENCE_LEVELS, SPOT_TYPES, ConditionSnapshot, DailyConditions, EnvironmentalData,
+    Observation, Spot, Tip, Trip,
 )
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -670,20 +670,25 @@ def _conv(factor: float, digits: int, offset: float = 0.0):
 
 
 # name -> (observed trips column, API environmental_data column(s), API->sheet unit
-# converter). A tuple of API columns means "first non-NULL".
-# Keep in sync with the trip_conditions view (migrations/0004_enrichment.sql).
+# converter). A tuple of API columns means "first non-NULL": measured values
+# (CO-OPS / NDBC) come before the Open-Meteo model.
+# Keep in sync with the trip_conditions view (migrations/0007_observed_daily.sql).
 CONDITION_FIELDS: dict[str, tuple[Optional[str], Any, Any]] = {
     "condition":       ("obs_condition", ("weather_condition", "weather_category"), None),
     "wind_direction":  ("obs_wind_dir", "wind_cardinal", None),
     "wind_speed_mph":  ("obs_wind_speed_mph", "wind_speed_mps", _conv(2.23694, 1)),
     "wind_gust_mph":   ("obs_wind_gust_mph", "wind_gust_mps", _conv(2.23694, 1)),
-    "wave_height_ft":  ("obs_wave_height_ft", "wave_height_m", _conv(3.28084, 1)),
+    "wave_height_ft":  ("obs_wave_height_ft", ("buoy_wave_height_m", "wave_height_m"),
+                        _conv(3.28084, 1)),
     "sea_state":       ("obs_sea_state", None, None),
     "tide":            ("obs_tide", ("tide_stage", "tide_phase"), None),
     "barometer_inhg":  ("obs_barometer_inhg", "pressure_msl_hpa", _conv(0.02953, 2)),
-    "water_temp_f":    ("obs_water_temp_f", "water_temp_c", _conv(1.8, 1, 32)),
+    "water_temp_f":    ("obs_water_temp_f", ("observed_water_temp_c", "water_temp_c"),
+                        _conv(1.8, 1, 32)),
     "air_temp_f":      ("obs_air_temp_f", "air_temp_c", _conv(1.8, 1, 32)),
     "water_clarity":   ("water_clarity", None, None),
+    "wave_period_s":   (None, "buoy_dominant_period_s", None),
+    "rain_72h_in":     (None, "rain_72h_mm", _conv(1 / 25.4, 2)),
 }
 
 
@@ -710,6 +715,71 @@ def effective_conditions(trip_id: int, db_path: Optional[Path] = None
             api = conv(api)
         out[name] = effective_value(trip[obs_col] if obs_col else None, api)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Daily conditions and river discharge
+# ---------------------------------------------------------------------------
+
+_DAILY_COLS = [f.name for f in dataclasses.fields(DailyConditions)]
+
+
+def area_key(spot: Spot) -> Optional[str]:
+    """Daily-conditions area of a spot: its tide station, else the spot itself.
+    Must match the spot_daily_conditions view."""
+    if spot.noaa_tide_station:
+        return f"station:{spot.noaa_tide_station}"
+    return f"spot:{spot.id}" if spot.id is not None else None
+
+
+def upsert_daily_conditions(rows: list[DailyConditions],
+                            db_path: Optional[Path] = None) -> int:
+    cols = ", ".join(_DAILY_COLS)
+    marks = ", ".join(f":{k}" for k in _DAILY_COLS)
+    # A refetch that returns nothing for a column keeps the stored value.
+    updates = ", ".join(f"{k}=COALESCE(excluded.{k}, daily_conditions.{k})" for k in _DAILY_COLS
+                        if k not in ("area_key", "date"))
+    with connect(db_path) as conn:
+        conn.executemany(
+            f"""INSERT INTO daily_conditions ({cols}) VALUES ({marks})
+                ON CONFLICT(area_key, date) DO UPDATE SET {updates},
+                updated_at=datetime('now')""",
+            [dataclasses.asdict(r) for r in rows])
+    return len(rows)
+
+
+def get_daily_conditions(area: str, start: Optional[str] = None, end: Optional[str] = None,
+                         db_path: Optional[Path] = None) -> list[DailyConditions]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM daily_conditions WHERE area_key=? AND date >= ? AND date <= ? "
+            "ORDER BY date", (area, start or "0000", end or "9999")).fetchall()
+    return [DailyConditions(**{k: r[k] for k in _DAILY_COLS}) for r in rows]
+
+
+def last_daily_date(area: str, db_path: Optional[Path] = None) -> Optional[str]:
+    with connect(db_path) as conn:
+        return conn.execute("SELECT MAX(date) FROM daily_conditions WHERE area_key=?",
+                            (area,)).fetchone()[0]
+
+
+def upsert_discharge(gauge: str, values: dict[str, tuple],
+                     db_path: Optional[Path] = None) -> int:
+    """Store {date: (discharge_cfs, approval)} for a gauge."""
+    with connect(db_path) as conn:
+        conn.executemany(
+            """INSERT INTO river_discharge (gauge, date, discharge_cfs, approval)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(gauge, date) DO UPDATE SET discharge_cfs=excluded.discharge_cfs,
+               approval=excluded.approval, updated_at=datetime('now')""",
+            [(gauge, d, v, a) for d, (v, a) in sorted(values.items())])
+    return len(values)
+
+
+def last_discharge_date(gauge: str, db_path: Optional[Path] = None) -> Optional[str]:
+    with connect(db_path) as conn:
+        return conn.execute("SELECT MAX(date) FROM river_discharge WHERE gauge=?",
+                            (gauge,)).fetchone()[0]
 
 
 # ---------------------------------------------------------------------------

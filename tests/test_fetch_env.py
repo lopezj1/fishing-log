@@ -133,10 +133,10 @@ def test_weather_endpoint_accepts_naive_datetimes():
     assert fetch_env.weather_endpoint(end, now=NOW) == fetch_env.HISTORICAL_FORECAST_URL
 
 
-def test_weather_params_cover_three_hours_before_start():
+def test_weather_params_cover_72_hours_before_start():
     start = datetime(2026, 11, 30, 1, 0, tzinfo=UTC)
     params = fetch_env.weather_params(40.0, -74.0, start, start + timedelta(hours=4))
-    assert params["start_date"] == "2026-11-29"
+    assert params["start_date"] == "2026-11-27"           # 72 h lookback for rain
     assert params["end_date"] == "2026-11-30"
     assert params["timezone"] == "UTC"
     assert params["wind_speed_unit"] == "ms"

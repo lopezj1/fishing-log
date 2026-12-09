@@ -64,3 +64,26 @@ def resolve_station(spots: Iterable[Spot] = (),
     if near is not None:
         return near[0].noaa_tide_station
     return config.DEFAULT_NOAA_STATION
+
+
+def resolve_spot_attr(attr: str, spots: Iterable[Spot] = (),
+                      lat: Optional[float] = None, lon: Optional[float] = None,
+                      radius_km: Optional[float] = None,
+                      db_path: Optional[Path] = None) -> Optional[str]:
+    """A per-spot station field (``ndbc_buoy``, ``usgs_gauge``) for a trip:
+    the first of its spots that has one, else the nearest spot within
+    ``radius_km`` (default ``config.SPOT_MATCH_RADIUS_KM``) that has one."""
+    for spot in spots:
+        if getattr(spot, attr):
+            return getattr(spot, attr)
+    if lat is None or lon is None:
+        return None
+    radius = config.SPOT_MATCH_RADIUS_KM if radius_km is None else radius_km
+    best: Optional[tuple[float, str]] = None
+    for spot in db.list_spots(db_path):
+        if spot.lat is None or spot.lon is None or not getattr(spot, attr):
+            continue
+        dist = haversine_km(lat, lon, spot.lat, spot.lon)
+        if dist <= radius and (best is None or dist < best[0]):
+            best = (dist, getattr(spot, attr))
+    return best[1] if best else None

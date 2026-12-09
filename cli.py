@@ -113,6 +113,31 @@ def cmd_enrich(args):
         sys.exit(1)
 
 
+def _iso_date_arg(value: str):
+    from datetime import date
+
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected YYYY-MM-DD, got {value!r}") from None
+
+
+def cmd_daily(args):
+    from pipeline import daily
+
+    if not daily.areas() and not daily.gauges():
+        print("No spots with coordinates or gauges: load spots.json first "
+              "(`fishing-log spots load`).")
+        return
+    mode = "Backfilling" if args.backfill else "Updating"
+    print(f"{mode} daily conditions...")
+    summary = daily.run(backfill=args.backfill, since=args.since, until=args.until)
+    n_days = sum(summary["areas"].values())
+    n_flow = sum(summary["gauges"].values())
+    print(f"Done. {n_days} area-day row(s) across {len(summary['areas'])} area(s), "
+          f"{n_flow} discharge row(s) across {len(summary['gauges'])} gauge(s).")
+
+
 def cmd_analyze(args):
     from pipeline.analysis import (
         print_catch_rates,
@@ -438,6 +463,17 @@ def main():
     )
 
     # analyze
+    p_daily = sub.add_parser(
+        "daily",
+        help="Update the daily conditions series and river discharge (nightly job)",
+        description="Without --backfill, resumes a few days before the last stored day "
+                    "of each area and gauge (suitable for a nightly cron job).")
+    p_daily.add_argument("--backfill", action="store_true",
+                         help="Fetch everything from --since (default DAILY_SINCE, 2018-01-01)")
+    p_daily.add_argument("--since", type=_iso_date_arg, help="First day (YYYY-MM-DD)")
+    p_daily.add_argument("--until", type=_iso_date_arg,
+                         help="Last day (YYYY-MM-DD; default yesterday)")
+
     p_analyze = sub.add_parser("analyze", help="Print catch rate pattern analysis")
     p_analyze.add_argument(
         "--by",
@@ -539,6 +575,7 @@ def main():
         "import-catches": cmd_import_catches,
         "import-xlsx": cmd_import_xlsx,
         "enrich": cmd_enrich,
+        "daily": cmd_daily,
         "analyze": cmd_analyze,
         "parse": cmd_parse,
         "db": cmd_db,

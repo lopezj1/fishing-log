@@ -31,6 +31,7 @@ explicitly.
 | 4 | `0004_enrichment.sql` | Enrichment columns on `environmental_data` (weather code/condition, tide stages, high tides, station name, moon phase name, season), `condition_snapshots` table, views rebuilt |
 | 5 | `0005_xlsx_import.sql` | `trips.source_key` (unique), `trips.import_flags` (JSON), `trips.obs_moon_illumination_pct` / `obs_moon_phase`, `tips.source_key` (unique), for `import-xlsx` |
 | 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
+| 7 | `0007_observed_daily.sql` | Measured marine data on `environmental_data` (`observed_water_temp_c`, `water_temp_source`, `buoy_*`, `wave_height_source`), `rain_72h_mm`; tables `daily_conditions`, `river_discharge`; view `spot_daily_conditions`; `trip_conditions` rebuilt to prefer measured values |
 
 ### Trip capture (0006)
 
@@ -96,7 +97,11 @@ kept.
 |---|---|---|
 | Weather (Open-Meteo) | `wind_speed_mps`, `air_temp_c` (means), `wind_direction_deg` (circular mean) / `wind_cardinal`, `wind_gust_mps` (max), `cloudcover_pct`, `precipitation_mm` (sum), `pressure_msl_hpa` (at midpoint), `pressure_3h_before`, `pressure_trend`, `weather_category` | Hourly values within the trip window |
 | | `weather_code`, `weather_condition` | Most severe WMO code in the window (same rule as Open-Meteo's daily code) and its label, e.g. `Partly cloudy`, `Light rain`, `Thunderstorm` |
-| Marine (Open-Meteo) | `water_temp_c`, `wave_height_m` | Means over the window |
+| Marine (Open-Meteo) | `water_temp_c`, `wave_height_m` | Model means over the window (kept even when a measured value exists) |
+| Rain | `rain_72h_mm` | Open-Meteo hourly precipitation summed over the 72 h before the trip start (NULL if more than 6 of those hours are missing) |
+| Measured water temp (NOAA CO-OPS) | `observed_water_temp_c` | Mean hourly `water_temperature` within the window (±30 min) at the trip's tide station; if it has no reading, the nearest CO-OPS stations with a water temperature sensor (metadata API `type=watertemp`, up to 3 within `WATER_TEMP_RADIUS_KM`); else the buoy's `buoy_water_temp_c` |
+| Buoy (NDBC) | `buoy_source` (`ndbc:<id>`), `buoy_wave_height_m`, `buoy_dominant_period_s`, `buoy_water_temp_c`, `buoy_wind_speed_mps` (means), `buoy_wind_gust_mps` (max), `buoy_wind_direction_deg` (circular mean) | Standard meteorological records within the window (±30 min) from the first trip spot with an `ndbc_buoy` (GPS trips: nearest spot within `SPOT_MATCH_RADIUS_KM`). Yearly `historical/stdmet` files for finished years, monthly files for the current year, `realtime2` for the last 45 days |
+| Sources | `water_temp_source`, `wave_height_source` | Which value is preferred: `coops:<id>` / `ndbc:<id>` (measured) before `open-meteo` (model). The views and `effective_conditions()` follow the same order |
 | Tides (NOAA hilo) | `tide_station_id`, `tide_station_name` | Station used (trip's own, else first spot's). Name from the spots gazetteer, else NOAA metadata API |
 | | `tide_stage_start`, `tide_stage` (midpoint), `tide_stage_end` | `incoming` / `slack high` / `outgoing` / `slack low`. Slack = within `derive_metrics.SLACK_WINDOW` (30 min, inclusive) of a predicted high/low; otherwise incoming after a low, outgoing after a high |
 | | `hours_from_high_start`, `hours_from_high`, `hours_from_high_end` | Signed hours from the nearest high: negative before it, positive after |
@@ -108,12 +113,76 @@ kept.
 | | `season` | Meteorological season of the local date, flipped south of the equator |
 | | `tide_type` | spring/neap (within 2 days of new/full moon) |
 
+Buoy wind is stored but not used for the Wind columns: buoys are usually
+offshore and measure at 4–5 m, so the Open-Meteo wind at the spot stays the
+effective value. `trip_conditions` also has `wave_period_s` (buoy dominant
+period), `rain_72h_in`, and `water_temp_source` / `wave_height_source`
+(`manual` when the observed `obs_*` value wins).
+
 `enrich` also sets `observations.tide_stage` for the trip's observations that
 have an `observed_at` inside the predictions' range and no stage yet (stages
 you entered are never overwritten).
 
 When a trip has no GPS, `get_trip()` falls back to its first spot's lat/lon
 and NOAA station, so `enrich` works for spot-only trips.
+
+## Daily conditions (`fishing-log daily`)
+
+`pipeline/daily.py` keeps a conditions series for every day, not just trip
+days, so trends and base rates can be computed.
+
+**Grouping key.** An *area* is the set of spots that share a NOAA tide
+station, keyed `station:<id>`; a spot without a station is its own area,
+keyed `spot:<id>` (`db.area_key()`). Spots with the same station are close to
+each other and share a water temperature source, so this needs one set of
+requests per station rather than per spot. Weather is fetched at the mean
+position of the area's spots, in the area's local timezone. Spots without
+coordinates are left out.
+
+| Table / view | Key | Columns |
+|---|---|---|
+| `daily_conditions` | (`area_key`, `date`) | `lat`/`lon` (weather point), `water_temp_c` (daily mean) + `water_temp_source`, `air_temp_c` (mean), `air_temp_min_c`, `air_temp_max_c`, `wind_speed_mps` (mean), `wind_gust_max_mps`, `wind_direction_deg` (dominant), `pressure_msl_hpa` (mean), `precipitation_mm` (total), `rain_72h_mm`, `updated_at` |
+| `river_discharge` | (`gauge`, `date`) | `discharge_cfs` (USGS daily mean, parameter 00060 / statistic 00003), `approval` (Approved / Provisional). `gauge` is `spots.usgs_gauge` as written |
+| `spot_daily_conditions` (view) | per spot and date | The spot's area row plus its gauge's `discharge_cfs` |
+
+Sources per day:
+
+- **Weather**: Open-Meteo daily aggregates, one request per calendar year
+  (archive; historical-forecast for the last `ARCHIVE_LAG_DAYS`).
+- **Water temperature**: daily mean of hourly CO-OPS readings (station local
+  time, at least 6 readings) at the area's station, else at the nearest
+  stations with a sensor, else the daily mean of an area spot's NDBC buoy,
+  else Open-Meteo Marine SST.
+- **`rain_72h_mm`**: total precipitation of the three days before `date`, i.e.
+  the 72 h before local midnight that starts the day (NULL if one is
+  missing). On trips the same feature is `environmental_data.rain_72h_mm`,
+  measured back from the trip start.
+- **Discharge**: USGS Water Data OGC API
+  (`api.waterdata.usgs.gov/ogcapi/v1/collections/daily`), which replaces the
+  legacy Water Services `/nwis/dv` endpoint. The legacy endpoint is only a
+  fallback while it still answers. Set `USGS_API_KEY` for a higher rate limit.
+
+`fishing-log daily --backfill [--since YYYY-MM-DD]` fetches from `--since`
+(default `DAILY_SINCE`, 2018-01-01) to yesterday. Plain `fishing-log daily`
+resumes 10 days (`daily.LOOKBACK_DAYS`) before each area's and gauge's last
+stored day, which also replaces provisional values, so it suits a nightly
+cron job, for example:
+
+```cron
+30 5 * * *  cd /path/to/fishing-log && uv run fishing-log daily >> data/daily.log 2>&1
+```
+
+A refetch that returns nothing for a column keeps the stored value.
+
+## HTTP cache and retries
+
+`pipeline/httpcache.py` wraps the public APIs: timeouts, up to 2 retries
+with exponential backoff on connection errors, HTTP 429 and 5xx (read
+timeouts are retried once, Open-Meteo calls once in total), and an on-disk
+cache under `$FISHING_LOG_DATA_DIR/cache/`. NDBC yearly and finished monthly
+files and data for date ranges that ended 45+ days ago are kept forever;
+recent ranges for 6 h (NDBC realtime: 1 h); the CO-OPS station list for 30
+days; a 404 is remembered for a day. Delete the directory to start over.
 
 ## `log_sheet` view: column → source
 
@@ -133,13 +202,13 @@ One row per trip, the sheet's 31 columns in order, in the sheet's units.
 | 8 | Wind Direction | observed → API | `obs_wind_dir` / `wind_cardinal` |
 | 9 | Wind Speed (Avg) | observed → API | `obs_wind_speed_mph` / `wind_speed_mps` × 2.23694 (mph) |
 | 10 | Wind Gust | observed → API | `obs_wind_gust_mph` / `wind_gust_mps` × 2.23694 (mph) |
-| 11 | Wave Height | observed → API | `obs_wave_height_ft` / `wave_height_m` × 3.28084 (ft), else `obs_sea_state` text |
+| 11 | Wave Height | observed → measured → API | `obs_wave_height_ft` / `buoy_wave_height_m` / `wave_height_m`, × 3.28084 (ft), else `obs_sea_state` text |
 | 12 | Moon Phase (%) | derived | `environmental_data.moon_illumination_pct`, rounded to a whole percent |
 | 13 | Tide | observed → API | `obs_tide` (comma-separated) / `tide_stage` (midpoint) / legacy `tide_phase` |
 | 14 | High Tide Time | observed → API/derived | `obs_high_tide_time`, else `high_tide_utc`, else trip midpoint + `mins_to_next_high`, as local HH:MM |
 | 15 | High Tide Location | observed → API → derived | `obs_high_tide_location` / `tide_station_name` / first spot's `noaa_tide_station_name` / `tide_station_id` |
 | 16 | Barometer | observed → API | `obs_barometer_inhg` / `pressure_msl_hpa` × 0.02953 (inHg) |
-| 17 | Water Temp | observed → API | `obs_water_temp_f` / `water_temp_c` → °F |
+| 17 | Water Temp | observed → measured → API | `obs_water_temp_f` / `observed_water_temp_c` (CO-OPS or NDBC) / `water_temp_c` (Open-Meteo), → °F |
 | 18 | Ambient Temp | observed → API | `obs_air_temp_f` / `air_temp_c` → °F |
 | 19 | Bait Present | manual | `trips.bait_present` → Yes/No |
 | 20 | Bait Type | manual | `trips.bait_type` |

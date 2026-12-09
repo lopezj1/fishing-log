@@ -2,9 +2,16 @@
 Fetch environmental data from external APIs and enrich trip records.
 
 APIs used:
-  - Open-Meteo Archive / Historical Forecast APIs (weather)
-  - Open-Meteo Marine API (sea temp, waves)
-  - NOAA CO-OPS Tides API (high/low predictions) and metadata API (station name)
+  - Open-Meteo Archive / Historical Forecast APIs (weather, rain in the 72 h
+    before the trip)
+  - Open-Meteo Marine API (sea temp, waves: model values)
+  - NOAA CO-OPS Tides API (high/low predictions, measured water temperature)
+    and metadata API (station name, stations with a water temp sensor)
+  - NDBC buoy observations (waves, dominant period, water temp, wind)
+
+Measured values (CO-OPS, NDBC; see ``pipeline.observed``) are stored next to
+the model values and preferred over them; ``water_temp_source`` and
+``wave_height_source`` say which one is used.
 
 Computed locally (no API): sunrise/sunset/solar noon, moon illumination and
 phase name, season, spring/neap (all via ephem, see derive_metrics).
@@ -23,6 +30,7 @@ from zoneinfo import ZoneInfo
 
 from pipeline import db
 from pipeline import derive_metrics
+from pipeline import httpcache, observed, stations
 from pipeline.localtime import resolve_tz
 from pipeline.models import ConditionSnapshot, EnvironmentalData
 
@@ -104,15 +112,14 @@ REQUEST_TIMEOUT = 20
 OPEN_METEO_TIMEOUT = 60
 
 
+# Open-Meteo calls are retried once (a 60 s read timeout is seldom a one-off).
+OPEN_METEO_RETRIES = 1
+
+
 def _get_json(url: str, params: Optional[dict] = None,
               timeout: float = REQUEST_TIMEOUT) -> Optional[dict]:
-    try:
-        resp = requests.get(url, params=params, timeout=timeout)
-        resp.raise_for_status()
-        return resp.json()
-    except Exception as exc:
-        print(f"  WARNING: request to {url} failed: {exc}")
-        return None
+    retries = OPEN_METEO_RETRIES if timeout >= OPEN_METEO_TIMEOUT else httpcache.RETRIES
+    return httpcache.get_json(url, params, timeout, retries)
 
 
 def _floor_hour(dt: datetime) -> datetime:
@@ -135,6 +142,10 @@ WEATHER_HOURLY = (
     "pressure_msl,cloudcover,precipitation,weather_code"
 )
 
+# Hourly weather is fetched from this long before the trip start, for the
+# rain total over the previous 72 hours (#48).
+RAIN_LOOKBACK = timedelta(hours=72)
+
 # ERA5 reanalysis, the archive's backbone, lags real time by about 5 days.
 # Trips that ended within this many days use the historical-forecast endpoint,
 # which is updated continuously and covers today; older trips use the archive.
@@ -152,9 +163,9 @@ def weather_endpoint(end_dt: datetime, now: Optional[datetime] = None) -> str:
 
 
 def weather_params(lat: float, lon: float, start_dt: datetime, end_dt: datetime) -> dict:
-    """Query params for 3 hours before start through the hour after end
-    (same for both endpoints)."""
-    fetch_start = start_dt - timedelta(hours=3)
+    """Query params for ``RAIN_LOOKBACK`` (72 h) before start through the
+    hour after end (same for both endpoints)."""
+    fetch_start = start_dt - RAIN_LOOKBACK
     fetch_end = _ceil_hour(end_dt)
     return {
         "latitude": lat,
@@ -241,7 +252,31 @@ def summarize_weather(data: dict, start_dt: datetime, end_dt: datetime) -> dict:
     code = derive_metrics.dominant_weather_code(_series(h, "weather_code", idx))
     out["weather_code"] = code
     out["weather_condition"] = derive_metrics.weather_condition(code)
+    out["rain_72h_mm"] = rain_before(data, start_dt)
     return out
+
+
+# Hours of the 72 that must have a value for rain_72h to be reported.
+RAIN_MIN_HOURS = 66
+
+
+def rain_before(data: dict, start_dt: datetime,
+                lookback: timedelta = RAIN_LOOKBACK) -> Optional[float]:
+    """Total precipitation (mm) in the hours ``[start - lookback, start)``;
+    None when too many of those hours are missing."""
+    h = data.get("hourly") or {}
+    vals = h.get("precipitation") or []
+    total, n = 0.0, 0
+    for i, t in enumerate(h.get("time", [])):
+        try:
+            ts = _parse_iso(t)
+        except (TypeError, ValueError):
+            continue
+        if start_dt - lookback <= ts < start_dt and i < len(vals) and vals[i] is not None:
+            total += vals[i]
+            n += 1
+    needed = RAIN_MIN_HOURS * (lookback / RAIN_LOOKBACK)
+    return round(total, 2) if n and n >= needed else None
 
 
 # ---------------------------------------------------------------------------
@@ -382,7 +417,7 @@ def fetch_tides_noaa(
     }
 
     try:
-        resp = requests.get(NOAA_DATAGETTER_URL, params=params, timeout=REQUEST_TIMEOUT)
+        resp = httpcache.get(NOAA_DATAGETTER_URL, params=params, timeout=REQUEST_TIMEOUT)
         resp.raise_for_status()
         data = resp.json()
     except Exception as exc:
@@ -485,6 +520,88 @@ def observation_tide_stages(events: list[dict], observations: list[tuple[int, st
 
 
 # ---------------------------------------------------------------------------
+# Measured water temperature and buoy observations (#42, #43)
+# ---------------------------------------------------------------------------
+
+# Readings this far outside the trip window still count (hourly data).
+OBS_PAD = timedelta(minutes=30)
+
+
+def coops_water_temp(station: str, start_dt: datetime, end_dt: datetime,
+                     today: Optional[date] = None) -> Optional[float]:
+    """Mean CO-OPS water temperature over the trip window; None if the
+    station has no reading then (or the request failed)."""
+    lo, hi = start_dt - OBS_PAD, end_dt + OBS_PAD
+    rows = observed.fetch_coops_water_temp(station, lo.date(), hi.date(), today=today)
+    return _mean_nonnull([v for t, v in rows or [] if lo <= t <= hi])
+
+
+def measured_water_temp(station: Optional[str], lat: float, lon: float,
+                        start_dt: datetime, end_dt: datetime,
+                        today: Optional[date] = None) -> tuple[Optional[float], Optional[str]]:
+    """Water temperature from the trip's CO-OPS station, else the nearest
+    stations with a water temperature sensor (``config.WATER_TEMP_RADIUS_KM``).
+    Returns (deg C, "coops:<id>") or (None, None)."""
+    if station:
+        value = coops_water_temp(station, start_dt, end_dt, today)
+        if value is not None:
+            return value, observed.coops_tag(station)
+    exclude = [station] if station else []
+    for near in observed.nearest_water_temp_stations(lat, lon, exclude=exclude):
+        value = coops_water_temp(near.id, start_dt, end_dt, today)
+        if value is not None:
+            return value, observed.coops_tag(near.id)
+    return None, None
+
+
+def summarize_buoy(records: list[dict], start_dt: datetime, end_dt: datetime) -> dict:
+    """Per-trip buoy fields (EnvironmentalData names) from NDBC records."""
+    recs = [r for r in records if start_dt - OBS_PAD <= r["ts"] <= end_dt + OBS_PAD]
+
+    def col(name):
+        return [r[name] for r in recs]
+
+    def mean(name):
+        m = _mean_nonnull(col(name))
+        return round(m, 2) if m is not None else None
+
+    out = {
+        "buoy_wave_height_m": mean("wave_height_m"),
+        "buoy_dominant_period_s": mean("dominant_period_s"),
+        "buoy_water_temp_c": mean("water_temp_c"),
+        "buoy_wind_speed_mps": mean("wind_speed_mps"),
+        "buoy_wind_gust_mps": _max_nonnull(col("wind_gust_mps")),
+        "buoy_wind_direction_deg": None,
+    }
+    mean_dir = derive_metrics.circular_mean_deg(
+        [d for d in col("wind_direction_deg") if d is not None])
+    if mean_dir is not None:
+        out["buoy_wind_direction_deg"] = int(round(mean_dir)) % 360
+    return out
+
+
+def trip_buoy(trip_id: int, lat: float, lon: float,
+              db_path: Optional[Path] = None) -> Optional[str]:
+    """NDBC buoy of the trip's spots, else of the nearest spot."""
+    return stations.resolve_spot_attr("ndbc_buoy", db.get_trip_spots(trip_id, db_path),
+                                      lat, lon, db_path=db_path)
+
+
+def apply_sources(env: EnvironmentalData) -> None:
+    """Fill the buoy water temp in as the measured value when no CO-OPS
+    station had one, and set water_temp_source / wave_height_source:
+    measured (CO-OPS, NDBC) first, then the Open-Meteo model."""
+    if env.observed_water_temp_c is None and env.buoy_water_temp_c is not None:
+        env.observed_water_temp_c, env.water_temp_source = env.buoy_water_temp_c, env.buoy_source
+    if env.observed_water_temp_c is None:
+        env.water_temp_source = "open-meteo" if env.water_temp_c is not None else None
+    if env.buoy_wave_height_m is not None:
+        env.wave_height_source = env.buoy_source
+    else:
+        env.wave_height_source = "open-meteo" if env.wave_height_m is not None else None
+
+
+# ---------------------------------------------------------------------------
 # Local astronomy
 # ---------------------------------------------------------------------------
 
@@ -514,9 +631,14 @@ def astronomy_fields(lat: float, lon: float, local_date: date, tz: str,
 WEATHER_FIELDS = (
     "wind_speed_mps", "wind_direction_deg", "wind_cardinal", "wind_gust_mps", "air_temp_c",
     "cloudcover_pct", "precipitation_mm", "pressure_msl_hpa", "pressure_3h_before",
-    "pressure_trend", "weather_category", "weather_code", "weather_condition",
+    "pressure_trend", "weather_category", "weather_code", "weather_condition", "rain_72h_mm",
 )
 MARINE_FIELDS = ("water_temp_c", "wave_height_m")
+COOPS_TEMP_FIELDS = ("observed_water_temp_c", "water_temp_source")
+BUOY_FIELDS = (
+    "buoy_source", "buoy_wave_height_m", "buoy_dominant_period_s", "buoy_water_temp_c",
+    "buoy_wind_speed_mps", "buoy_wind_gust_mps", "buoy_wind_direction_deg",
+)
 TIDE_FIELDS = (
     "tide_phase", "mins_to_next_high", "mins_to_next_low", "tide_stage", "tide_stage_start",
     "tide_stage_end", "hours_from_high", "hours_from_high_start", "hours_from_high_end",
@@ -583,6 +705,24 @@ def enrich_trip(trip_id: int, db_path: Optional[Path] = None,
             build_snapshots(trip_id, weather, marine, start_dt, end_dt, previous),
             db_path)
 
+    # --- Measured water temperature and buoy (#42, #43) -------------------------
+    today = (now or datetime.now(timezone.utc)).date()
+    buoy = trip_buoy(trip_id, lat, lon, db_path)
+    if buoy:
+        records = observed.fetch_ndbc(buoy, start_dt - OBS_PAD, end_dt + OBS_PAD, now=now)
+        if records is None:
+            _keep(env, old, BUOY_FIELDS)
+        else:
+            env.buoy_source = observed.ndbc_tag(buoy)
+            _apply(env, summarize_buoy(records, start_dt, end_dt))
+    temp, source = measured_water_temp(station_id, lat, lon, start_dt, end_dt, today)
+    if temp is not None:
+        env.observed_water_temp_c, env.water_temp_source = round(temp, 2), source
+    elif old and (old.get("water_temp_source") or "").startswith("coops:"):
+        # Keep an earlier CO-OPS reading when this refresh could not get one.
+        _keep(env, old, COOPS_TEMP_FIELDS)
+    apply_sources(env)
+
     # --- Tides --------------------------------------------------------------
     events: list[dict] = []
     if station_id:
@@ -606,5 +746,6 @@ def enrich_trip(trip_id: int, db_path: Optional[Path] = None,
     db.upsert_env(env, db_path)
     print(f"  Done. condition={env.weather_condition or env.weather_category}, "
           f"tide={env.tide_stage or env.tide_phase}, sun={env.trip_sun_phase}, "
-          f"moon={env.moon_phase_name}")
+          f"moon={env.moon_phase_name}, water temp={env.water_temp_source or '-'}, "
+          f"waves={env.wave_height_source or '-'}")
     return True
