@@ -49,35 +49,36 @@ TELEGRAM_ALLOWED_CHAT_ID=...
 
 The database (`fishing_log.db`) and FIT files (`fits/`) both live under `FISHING_LOG_DATA_DIR`. If unset, defaults to `data/` inside the project root.
 
-### Locations and NOAA stations
+### Settings
 
-Edit `config.py` to add your fishing spots:
+All settings are optional environment variables (set them in `.env` or your shell). `config.py` is the single place that reads them, validates them and applies defaults; a blank value means the default.
 
-```python
-# Map location names to NOAA CO-OPS station IDs
-# Find IDs at: https://tidesandcurrents.noaa.gov/stations.html
-NOAA_STATION_IDS = {
-    "Your Spot": "1234567",
-}
-
-# Map location names to (lat, lon) — required for CSV imports
-LOCATION_COORDS = {
-    "Your Spot": (38.5, -76.2),
-}
-```
-
-### Display units
-
-Also in `config.py`:
-
-```python
-DISPLAY_TEMP_UNIT   = "F"      # "C" or "F"
-DISPLAY_SPEED_UNIT  = "mph"    # "mps", "mph", or "knots"
-DISPLAY_LENGTH_UNIT = "in"     # "cm" or "in"
-DISPLAY_WEIGHT_UNIT = "lb"     # "kg" or "lb"
-```
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `FISHING_LOG_DATA_DIR` | `data/` in the repo | Database, FIT files, `spots.json`, glossary, eval cases |
+| `DEFAULT_TZ` | `America/New_York` | Timezone for trips without GPS or spot coordinates |
+| `SPOT_MATCH_RADIUS_KM` | `10` | GPS trips are linked to the nearest spot within this distance |
+| `DEFAULT_NOAA_STATION` | unset | Tide station when no spot provides one (unset: skip tides for those trips) |
+| `DISPLAY_TEMP_UNIT` | `F` | `C` or `F` |
+| `DISPLAY_SPEED_UNIT` | `mph` | `mps`, `mph` or `knots` |
+| `DISPLAY_LENGTH_UNIT` | `in` | `cm` or `in` |
+| `DISPLAY_WEIGHT_UNIT` | `lb` | `kg` or `lb` |
 
 > The database always stores SI units (°C, m/s, cm, kg). Display units only affect analysis output.
+
+### Spots and NOAA stations
+
+Your fishing spots (coordinates, aliases, NOAA tide station, buoy, gauge) live in `$FISHING_LOG_DATA_DIR/spots.json`, outside the repo; `seed/spots.example.json` shows the format with fictional spots. Load or update them with:
+
+```bash
+fishing-log spots load
+```
+
+A trip's NOAA tide station is resolved in this order:
+
+1. the `noaa_tide_station` of the trip's own spots;
+2. the station of the nearest spot within `SPOT_MATCH_RADIUS_KM` of the trip's GPS position (FIT ingest also links the trip to the nearest spot within that radius);
+3. `DEFAULT_NOAA_STATION`, if set.
 
 ## Usage
 
@@ -97,23 +98,30 @@ Already-ingested files are skipped automatically.
 
 ### Enrich with environmental data
 
-Fetches weather, tides, and solar data for each trip using free public APIs (no API keys required):
+Fetches weather and tides for each trip from free public APIs (no API keys required) and computes sun, moon and season locally:
 
 ```bash
 # Enrich all trips missing environmental data
 fishing-log enrich --all
 
-# Enrich a specific trip
+# Recompute every trip, including ones already enriched
+fishing-log enrich --all --refresh
+
+# Enrich (or re-enrich) a specific trip
 fishing-log enrich 42
 ```
+
+Besides the per-trip summary, `enrich` stores hourly condition snapshots over
+the trip window (`db.conditions_at(trip_id, ts)` returns the conditions at,
+say, a catch time) and fills the tide stage of timed observations that have none.
 
 **APIs used:**
 | Data | Source |
 |---|---|
-| Weather (wind, temp, pressure, clouds, rain) | [Open-Meteo Archive](https://open-meteo.com/) |
+| Weather (wind, gust, temp, pressure, clouds, rain, WMO condition) | [Open-Meteo Archive / Historical Forecast](https://open-meteo.com/) |
 | Water temp, wave height | [Open-Meteo Marine](https://marine-api.open-meteo.com/) |
-| Tide predictions (high/low) | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
-| Sunrise, sunset, solar noon | [sunrise-sunset.org](https://sunrise-sunset.org/api) |
+| Tide predictions (high/low), station name | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
+| Sunrise, sunset, solar noon, moon illumination and phase, season | computed locally with [ephem](https://rhodesmill.org/pyephem/) |
 
 ### Log catches
 
@@ -147,7 +155,7 @@ See `pipeline/import_xlsx.py` and docs/schema.md for the column mapping.
 fishing-log import-trips trips.csv
 ```
 
-Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must be a spot name/alias in the `spots` table or a key in `config.LOCATION_COORDS`.
+Expected columns: `date`, `location_name`, `start_time` (HH:MM), `end_time` (HH:MM), `duration_hours`, `water_body`, `notes`. Only `date` and `location_name` are required. `location_name` must be a spot name or alias in the `spots` table (see [Spots and NOAA stations](#spots-and-noaa-stations)); the trip takes its coordinates and tide station from that spot.
 
 **Catches from CSV:**
 
@@ -218,6 +226,7 @@ fishing-log db version
 | `trip_spots`, `trip_lures` | Ordered spots and lures (with oz) per trip |
 | `observations` | My catches, others' catches and reports — species, qty, max weight, lure, lure oz |
 | `environmental_data` | One row per trip — API weather, tides, solar, marine conditions |
+| `condition_snapshots` | Hourly weather/marine conditions over each trip window |
 | `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
 | `trip_conditions` (view) | Effective conditions: observed value wins, else API value |
@@ -230,7 +239,7 @@ See [docs/schema.md](docs/schema.md) for the column → source mapping.
 ```
 fishing-log/
 ├── cli.py               # CLI entry point
-├── config.py            # Locations, units, paths
+├── config.py            # Typed settings from env/.env (paths, timezone, units)
 ├── .env.example         # Environment variable template
 ├── pipeline/
 │   ├── models.py        # Spot, Trip, Observation, Tip, EnvironmentalData dataclasses
@@ -238,7 +247,8 @@ fishing-log/
 │   ├── migrations/      # Numbered schema migrations (NNNN_name.sql / .py)
 │   ├── localtime.py     # Timezone helpers
 │   ├── ingest_fit.py    # Garmin FIT file decoder
-│   ├── fetch_env.py     # External API calls (weather, tides, solar)
+│   ├── stations.py      # Spot-based NOAA tide station lookup
+│   ├── fetch_env.py     # External API calls (weather, tides) + local astronomy
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── import_sheets.py # Legacy Google Sheets CSV import

@@ -123,15 +123,46 @@ class EnvironmentalData:
     mins_to_next_high: Optional[int] = None
     mins_to_next_low: Optional[int] = None
     tide_type: Optional[str] = None
-    # Sunrise-Sunset.org
+    # Local astronomy (ephem)
     sunrise_utc: Optional[str] = None
     sunset_utc: Optional[str] = None
     solar_noon_utc: Optional[str] = None
     trip_sun_phase: Optional[str] = None
     # Composite
     weather_category: Optional[str] = None
-    # v2 additions (not yet populated by fetch_env)
-    wind_gust_mps: Optional[float] = None
+    # v2 additions
+    wind_gust_mps: Optional[float] = None       # max gust over the trip window
     moon_illumination_pct: Optional[float] = None
-    high_tide_utc: Optional[str] = None
+    high_tide_utc: Optional[str] = None         # high nearest the trip midpoint
+    # v4 additions (migrations/0004_enrichment.sql)
+    weather_code: Optional[int] = None          # most severe WMO code in the window
+    weather_condition: Optional[str] = None     # readable label for weather_code
+    tide_stage: Optional[str] = None            # incoming | slack high | outgoing | slack low (midpoint)
+    tide_stage_start: Optional[str] = None
+    tide_stage_end: Optional[str] = None
+    hours_from_high: Optional[float] = None     # signed hours from nearest high (midpoint)
+    hours_from_high_start: Optional[float] = None
+    hours_from_high_end: Optional[float] = None
+    high_tides_utc: Optional[str] = None        # JSON list: highs on the trip's local date
+    tide_station_name: Optional[str] = None
+    moon_phase_name: Optional[str] = None
+    season: Optional[str] = None
+    id: Optional[int] = None
+
+
+@dataclass
+class ConditionSnapshot:
+    """One hour of weather/marine conditions during a trip (SI units, UTC)."""
+    trip_id: int
+    ts: str                                     # ISO 8601 UTC, on the hour
+    wind_speed_mps: Optional[float] = None
+    wind_direction_deg: Optional[int] = None
+    wind_gust_mps: Optional[float] = None
+    air_temp_c: Optional[float] = None
+    pressure_msl_hpa: Optional[float] = None
+    cloudcover_pct: Optional[int] = None
+    precipitation_mm: Optional[float] = None
+    weather_code: Optional[int] = None
+    wave_height_m: Optional[float] = None
+    water_temp_c: Optional[float] = None
     id: Optional[int] = None

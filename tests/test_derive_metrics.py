@@ -184,12 +184,6 @@ def test_tide_phase_does_not_mutate_input(tide_events):
     assert tide_events == before
 
 
-@pytest.mark.xfail(
-    raises=TypeError,
-    strict=True,
-    reason="Bug: events are sorted before tz normalisation, so mixing naive and "
-    "aware event times raises TypeError instead of treating naive as UTC.",
-)
 def test_tide_phase_mixed_naive_and_aware_events(tide_events):
     mixed = [dict(e) for e in tide_events]
     mixed[0]["time"] = mixed[0]["time"].replace(tzinfo=None)
@@ -246,7 +240,9 @@ SUNSET = utc(2024, 6, 16, 0, 0)
         (SUNRISE + timedelta(minutes=29), "dawn"),
         (SUNRISE + timedelta(minutes=30), "morning"),
         (SOLAR_NOON - timedelta(hours=2, minutes=1), "morning"),
-        (SOLAR_NOON - timedelta(hours=2), "afternoon"),
+        (SOLAR_NOON - timedelta(hours=2), "morning"),
+        (SOLAR_NOON - timedelta(seconds=1), "morning"),
+        (SOLAR_NOON, "afternoon"),
         (SOLAR_NOON + timedelta(hours=2), "afternoon"),
         (SUNSET - timedelta(hours=2, minutes=1), "afternoon"),
         (SUNSET - timedelta(hours=2), "dusk"),
@@ -282,12 +278,6 @@ def test_sun_phase_from_recorded_api_response(load_fixture):
     assert dm.sun_phase(sr, ss, sn, utc(2024, 6, 15, 3, 0)) == "pre-dawn"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Suspected bug: 'afternoon' starts 2h *before* solar noon "
-    "(mp < solar_noon - 2h is the morning cutoff), so late morning is "
-    "labelled 'afternoon'.",
-)
 def test_sun_phase_late_morning_is_morning():
     one_hour_before_noon = SOLAR_NOON - timedelta(hours=1)
     assert dm.sun_phase(SUNRISE, SUNSET, SOLAR_NOON, one_hour_before_noon) == "morning"
@@ -328,11 +318,6 @@ def test_wind_cardinal(degrees, expected):
     assert dm.wind_cardinal(degrees) == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Bug: round() uses banker's rounding, so exact sector boundaries "
-    "(22.5, 112.5, 202.5, 292.5) round down while 67.5, 157.5, ... round up.",
-)
 @pytest.mark.parametrize("degrees, expected", [(22.5, "NE"), (112.5, "SE"), (202.5, "SW"), (292.5, "NW")])
 def test_wind_cardinal_boundaries_round_consistently(degrees, expected):
     # 67.5 -> "E", 157.5 -> "S" etc. (round half up); the other half should match.

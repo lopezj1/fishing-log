@@ -39,17 +39,18 @@ def test_mock_requests_get_rejects_unmapped_urls(mock_requests_get):
 # Offline tests against recorded responses
 # ---------------------------------------------------------------------------
 
-def test_fetch_sunrise_offline(mock_requests_get):
-    from pipeline import fetch_env
+def test_local_sun_times_match_recorded_sunrise_sunset_response(load_fixture):
+    """ephem's sunrise/noon/sunset agree with the recorded sunrise-sunset.org
+    response (which fetch_env used before going local) to within a minute."""
+    from pipeline import derive_metrics
 
-    calls = mock_requests_get({"sunrise-sunset.org": "sunrise_sunset"})
-    result = fetch_env.fetch_sunrise(37.0, -76.3, date(2024, 6, 15))
-
-    assert len(calls) == 1
-    assert calls[0][1]["date"] == "2024-06-15"
-    assert result["sunrise"] == datetime(2024, 6, 15, 9, 45, 3, tzinfo=timezone.utc)
-    assert result["solar_noon"] == datetime(2024, 6, 15, 17, 5, 52, tzinfo=timezone.utc)
-    assert result["sunset"] == datetime(2024, 6, 16, 0, 26, 41, tzinfo=timezone.utc)
+    results = load_fixture("sunrise_sunset")["results"]
+    local = derive_metrics.sun_times(37.0, -76.3, date(2024, 6, 15), "America/New_York")
+    for key in ("sunrise", "solar_noon", "sunset"):
+        recorded = datetime.fromisoformat(results[key])
+        assert abs(local[key] - recorded).total_seconds() < 60, key
+    assert local["sunset"] > local["solar_noon"] > local["sunrise"]
+    assert local["sunrise"].tzinfo == timezone.utc
 
 
 def test_fetch_tides_noaa_offline_events(mock_requests_get):
