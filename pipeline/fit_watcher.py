@@ -4,7 +4,7 @@ Scan a local directory for .FIT files exported from Garmin Connect.
 To export a single activity: gear icon → "Export Original"
 To export in bulk: Garmin Connect → Account → Data Export
 
-Place the exported .fit files in FISHING_LOG_FITS_DIR (default: data/fits/)
+Place the exported .fit files in $FISHING_LOG_DATA_DIR/fits/ (config.FITS_DIR)
 then run: fishing-log ingest --all
 """
 
