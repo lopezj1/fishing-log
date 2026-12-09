@@ -82,6 +82,19 @@ def tmp_db(tmp_db_path) -> Path:
     return tmp_db_path
 
 
+@pytest.fixture(autouse=True)
+def isolated_http_cache(tmp_path, monkeypatch):
+    """Each test gets its own empty HTTP cache, no retry delays and no
+    in-process NDBC records from another test."""
+    from pipeline import httpcache, observed
+
+    monkeypatch.setattr(httpcache, "CACHE_DIR_OVERRIDE", tmp_path / "http-cache")
+    monkeypatch.setattr(httpcache, "_sleep", lambda s: None)
+    observed._YEAR_RECORDS.clear()
+    yield
+    observed._YEAR_RECORDS.clear()
+
+
 # ---------------------------------------------------------------------------
 # Recorded API responses
 # ---------------------------------------------------------------------------

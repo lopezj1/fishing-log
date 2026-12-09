@@ -147,7 +147,40 @@ class EnvironmentalData:
     tide_station_name: Optional[str] = None
     moon_phase_name: Optional[str] = None
     season: Optional[str] = None
+    # v7 additions (migrations/0007_observed_daily.sql): measured values next
+    # to the model values above; *_source says which one is preferred.
+    observed_water_temp_c: Optional[float] = None    # CO-OPS station or NDBC buoy
+    water_temp_source: Optional[str] = None     # coops:<id> | ndbc:<id> | open-meteo
+    buoy_source: Optional[str] = None           # ndbc:<id>
+    buoy_wave_height_m: Optional[float] = None
+    buoy_dominant_period_s: Optional[float] = None
+    buoy_water_temp_c: Optional[float] = None
+    buoy_wind_speed_mps: Optional[float] = None
+    buoy_wind_gust_mps: Optional[float] = None
+    buoy_wind_direction_deg: Optional[int] = None
+    wave_height_source: Optional[str] = None    # ndbc:<id> | open-meteo
+    rain_72h_mm: Optional[float] = None         # precipitation in the 72 h before start
     id: Optional[int] = None
+
+
+@dataclass
+class DailyConditions:
+    """One day of conditions for an area (spots sharing a tide station)."""
+    area_key: str                               # station:<id> | spot:<id>
+    date: str                                   # YYYY-MM-DD, local
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    water_temp_c: Optional[float] = None
+    water_temp_source: Optional[str] = None
+    air_temp_c: Optional[float] = None
+    air_temp_min_c: Optional[float] = None
+    air_temp_max_c: Optional[float] = None
+    wind_speed_mps: Optional[float] = None
+    wind_gust_max_mps: Optional[float] = None
+    wind_direction_deg: Optional[int] = None
+    pressure_msl_hpa: Optional[float] = None
+    precipitation_mm: Optional[float] = None
+    rain_72h_mm: Optional[float] = None
 
 
 @dataclass

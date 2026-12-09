@@ -367,7 +367,7 @@ def test_enrich_trip_fills_everything(db_path, mock_requests_get):
 
     urls = [u for u, _ in calls]
     assert not any("sunrise-sunset" in u for u in urls)
-    assert not any("mdapi" in u for u in urls)           # name known from the spot
+    assert not any("/stations/" in u for u in urls)      # name known from the spot
     env = db.get_env(tid, db_path)
     assert env["wind_gust_mps"] == 12.0
     assert (env["weather_code"], env["weather_condition"]) == (61, "Light rain")
@@ -406,7 +406,7 @@ def test_enrich_trip_fetches_station_name_when_unknown(db_path, mock_requests_ge
     tid = _spot_trip(db_path, station_name=None)
     calls = mock_requests_get(_routes())
     assert fetch_env.enrich_trip(tid, db_path, now=NOW)
-    assert any("mdapi" in u for u, _ in calls)
+    assert any("/stations/" in u for u, _ in calls)
     assert db.get_env(tid, db_path)["tide_station_name"] == "Placeholder Station, ZZ"
     assert db.log_sheet(db_path)[0]["High Tide Location"] == "Placeholder Station, ZZ"
 
@@ -417,7 +417,7 @@ def test_enrich_trip_without_station_still_computes_astronomy(db_path, mock_requ
                               tz="America/New_York"), db_path=db_path)
     calls = mock_requests_get(_routes())
     assert fetch_env.enrich_trip(tid, db_path, now=NOW)
-    assert not any("tidesandcurrents" in u for u, _ in calls)
+    assert not any(p.get("product") == "predictions" for _, p in calls)
     env = db.get_env(tid, db_path)
     assert env["tide_stage"] is None and env["sunrise_utc"] is not None
 
