@@ -59,6 +59,9 @@ All settings are optional environment variables (set them in `.env` or your shel
 | `DEFAULT_TZ` | `America/New_York` | Timezone for trips without GPS or spot coordinates |
 | `SPOT_MATCH_RADIUS_KM` | `10` | GPS trips are linked to the nearest spot within this distance |
 | `DEFAULT_NOAA_STATION` | unset | Tide station when no spot provides one (unset: skip tides for those trips) |
+| `WATER_TEMP_RADIUS_KM` | `40` | Use the nearest CO-OPS water temperature station within this distance when the spot's station has no sensor |
+| `DAILY_SINCE` | `2018-01-01` | First day of `fishing-log daily --backfill` |
+| `USGS_API_KEY` | unset | Optional api.data.gov key for the USGS Water Data API |
 | `DISPLAY_TEMP_UNIT` | `F` | `C` or `F` |
 | `DISPLAY_SPEED_UNIT` | `mph` | `mps`, `mph` or `knots` |
 | `DISPLAY_LENGTH_UNIT` | `in` | `cm` or `in` |
@@ -115,13 +118,43 @@ Besides the per-trip summary, `enrich` stores hourly condition snapshots over
 the trip window (`db.conditions_at(trip_id, ts)` returns the conditions at,
 say, a catch time) and fills the tide stage of timed observations that have none.
 
+Measured values beat model values: water temperature comes from the spot's
+NOAA CO-OPS station (or the nearest one with a sensor, or the spot's NDBC
+buoy) before Open-Meteo Marine, and wave height from the buoy before
+Open-Meteo. Both are stored, with `water_temp_source` / `wave_height_source`
+tags (`coops:<id>`, `ndbc:<id>`, `open-meteo`). `enrich --all --refresh`
+fills these for trips enriched before.
+
 **APIs used:**
 | Data | Source |
 |---|---|
-| Weather (wind, gust, temp, pressure, clouds, rain, WMO condition) | [Open-Meteo Archive / Historical Forecast](https://open-meteo.com/) |
-| Water temp, wave height | [Open-Meteo Marine](https://marine-api.open-meteo.com/) |
-| Tide predictions (high/low), station name | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
+| Weather (wind, gust, temp, pressure, clouds, rain, rain in previous 72 h, WMO condition) | [Open-Meteo Archive / Historical Forecast](https://open-meteo.com/) |
+| Water temp, wave height (model) | [Open-Meteo Marine](https://marine-api.open-meteo.com/) |
+| Tide predictions (high/low), station name, measured water temp | [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/api/) |
+| Wave height, dominant period, water temp, wind (measured) | [NDBC buoys](https://www.ndbc.noaa.gov/) |
+| River discharge (daily mean) | [USGS Water Data API](https://api.waterdata.usgs.gov/) |
 | Sunrise, sunset, solar noon, moon illumination and phase, season | computed locally with [ephem](https://rhodesmill.org/pyephem/) |
+
+Responses are cached under `$FISHING_LOG_DATA_DIR/cache/` (NDBC yearly files
+especially) and failed requests are retried with backoff.
+
+### Daily conditions series
+
+Conditions for every day, per area (spots that share a tide station), plus
+daily river discharge for every `usgs_gauge` in your spots:
+
+```bash
+# First run: everything since DAILY_SINCE (default 2018-01-01), or --since
+fishing-log daily --backfill
+fishing-log daily --backfill --since 2022-01-01
+
+# Nightly: resumes a few days before the last stored day
+fishing-log daily
+```
+
+Rows go to `daily_conditions` and `river_discharge`; the
+`spot_daily_conditions` view joins them per spot. See
+[docs/schema.md](docs/schema.md#daily-conditions-fishing-log-daily).
 
 ### Log catches
 
@@ -291,6 +324,8 @@ fishing-log db version
 | `observations` | My catches, others' catches and reports — species, qty, max weight, lure, lure oz |
 | `environmental_data` | One row per trip — API weather, tides, solar, marine conditions |
 | `condition_snapshots` | Hourly weather/marine conditions over each trip window |
+| `daily_conditions`, `river_discharge` | Daily series per area (water temp, air temp, wind, pressure, rain, rain in previous 72 h) and daily discharge per USGS gauge |
+| `spot_daily_conditions` (view) | Daily rows per spot with its gauge's discharge |
 | `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
 | `trip_messages`, `trip_photos` | Raw messages (text and location pins) and photos per captured trip |
@@ -315,6 +350,9 @@ fishing-log/
 │   ├── ingest_fit.py    # Garmin FIT file decoder
 │   ├── stations.py      # Spot-based NOAA tide station lookup
 │   ├── fetch_env.py     # External API calls (weather, tides) + local astronomy
+│   ├── observed.py      # Measured data: CO-OPS water temp, NDBC buoys, USGS discharge
+│   ├── daily.py         # Daily conditions series (`fishing-log daily`)
+│   ├── httpcache.py     # Retries with backoff + on-disk response cache
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── import_sheets.py # Legacy Google Sheets CSV import

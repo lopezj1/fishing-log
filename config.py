@@ -11,6 +11,7 @@ Personal data (spots, NOAA stations, aliases) does not belong here: it lives in
 
 import os
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Mapping, Optional
 
@@ -58,6 +59,16 @@ def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
     return number
 
 
+def _iso_date(env: Mapping[str, str], name: str, default: str) -> str:
+    value = _get(env, name)
+    if value is None:
+        return default
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise ValueError(f"{name}={value!r}: expected a date YYYY-MM-DD") from None
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -73,6 +84,13 @@ class Settings:
     display_speed_unit: str
     display_length_unit: str
     display_weight_unit: str
+    # Fall back to CO-OPS water temperature stations within this distance of
+    # a trip/area when its own tide station has no water temperature sensor.
+    water_temp_radius_km: float = 40.0
+    # First day `fishing-log daily --backfill` fetches (YYYY-MM-DD).
+    daily_since: str = "2018-01-01"
+    # Optional api.data.gov key for the USGS Water Data API (higher rate limit).
+    usgs_api_key: Optional[str] = None
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
@@ -89,6 +107,9 @@ class Settings:
             display_speed_unit=_choice(env, "DISPLAY_SPEED_UNIT", "mph", SPEED_UNITS),
             display_length_unit=_choice(env, "DISPLAY_LENGTH_UNIT", "in", LENGTH_UNITS),
             display_weight_unit=_choice(env, "DISPLAY_WEIGHT_UNIT", "lb", WEIGHT_UNITS),
+            water_temp_radius_km=_positive_float(env, "WATER_TEMP_RADIUS_KM", 40.0),
+            daily_since=_iso_date(env, "DAILY_SINCE", "2018-01-01"),
+            usgs_api_key=_get(env, "USGS_API_KEY"),
         )
 
 
@@ -108,3 +129,7 @@ DISPLAY_TEMP_UNIT = settings.display_temp_unit
 DISPLAY_SPEED_UNIT = settings.display_speed_unit
 DISPLAY_LENGTH_UNIT = settings.display_length_unit
 DISPLAY_WEIGHT_UNIT = settings.display_weight_unit
+
+WATER_TEMP_RADIUS_KM = settings.water_temp_radius_km
+DAILY_SINCE = settings.daily_since
+USGS_API_KEY = settings.usgs_api_key
