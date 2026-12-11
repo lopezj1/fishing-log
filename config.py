@@ -91,6 +91,14 @@ class Settings:
     daily_since: str = "2018-01-01"
     # Optional api.data.gov key for the USGS Water Data API (higher rate limit).
     usgs_api_key: Optional[str] = None
+    # Go/no-go recommendation (#80), SI units. At or above a "max" value a
+    # window is a hard no-go; at or above a "caution" value it loses points.
+    recommend_max_wind_mps: float = 11.0       # ~25 mph sustained
+    recommend_max_gust_mps: float = 15.0       # ~34 mph
+    recommend_max_wave_m: float = 2.5
+    recommend_caution_wind_mps: float = 8.0    # ~18 mph
+    recommend_caution_gust_mps: float = 11.0   # ~25 mph
+    recommend_caution_wave_m: float = 1.5
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
@@ -110,6 +118,12 @@ class Settings:
             water_temp_radius_km=_positive_float(env, "WATER_TEMP_RADIUS_KM", 40.0),
             daily_since=_iso_date(env, "DAILY_SINCE", "2018-01-01"),
             usgs_api_key=_get(env, "USGS_API_KEY"),
+            recommend_max_wind_mps=_positive_float(env, "RECOMMEND_MAX_WIND_MPS", 11.0),
+            recommend_max_gust_mps=_positive_float(env, "RECOMMEND_MAX_GUST_MPS", 15.0),
+            recommend_max_wave_m=_positive_float(env, "RECOMMEND_MAX_WAVE_M", 2.5),
+            recommend_caution_wind_mps=_positive_float(env, "RECOMMEND_CAUTION_WIND_MPS", 8.0),
+            recommend_caution_gust_mps=_positive_float(env, "RECOMMEND_CAUTION_GUST_MPS", 11.0),
+            recommend_caution_wave_m=_positive_float(env, "RECOMMEND_CAUTION_WAVE_M", 1.5),
         )
 
 
@@ -133,3 +147,10 @@ DISPLAY_WEIGHT_UNIT = settings.display_weight_unit
 WATER_TEMP_RADIUS_KM = settings.water_temp_radius_km
 DAILY_SINCE = settings.daily_since
 USGS_API_KEY = settings.usgs_api_key
+
+RECOMMEND_MAX_WIND_MPS = settings.recommend_max_wind_mps
+RECOMMEND_MAX_GUST_MPS = settings.recommend_max_gust_mps
+RECOMMEND_MAX_WAVE_M = settings.recommend_max_wave_m
+RECOMMEND_CAUTION_WIND_MPS = settings.recommend_caution_wind_mps
+RECOMMEND_CAUTION_GUST_MPS = settings.recommend_caution_gust_mps
+RECOMMEND_CAUTION_WAVE_M = settings.recommend_caution_wave_m

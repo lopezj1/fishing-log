@@ -4,6 +4,8 @@
 - ``conditions``: forecast weather, tides, sun and moon for a spot and window (#76)
 - ``tips``: tips relevant to a spot, season and conditions (#77)
 - ``similar_trips``: past trips most like a trip or a spot at a moment (#78)
+- ``recommend``: deterministic go/no-go with ranked spot and window
+  candidates from forecast, similar trips and tips (#80)
 - ``registry``: each tool as an Anthropic Messages API tool definition plus its
   Python callable, and helpers to run a ``tool_use`` block
 - ``conversation``: the pal itself (#78), a manual tool-use loop over the

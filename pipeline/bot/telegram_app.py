@@ -179,6 +179,17 @@ class TelegramHandlers:
     async def on_log(self, update, context) -> None:
         await self._command_text(update, context, self.core.cmd_log)
 
+    async def on_go(self, update, context) -> None:
+        """/go [when] [spot]: go/no-go recommendation (deterministic, no model)."""
+        if not self.is_allowed(update):
+            return
+        msg = update.effective_message
+        parts = (msg.text or "").split(maxsplit=1)
+        await self._typing(update, context)
+        await self._reply(update, await asyncio.to_thread(
+            self.core.cmd_go, update.effective_chat.id,
+            parts[1] if len(parts) > 1 else "", msg.date))
+
     async def on_forget(self, update, context) -> None:
         if not self.is_allowed(update):
             return
@@ -262,6 +273,7 @@ def build_application(token: str, handlers: TelegramHandlers):
     app.add_handler(CommandHandler("ask", handlers.on_ask, filters=allowed & new_msg))
     app.add_handler(CommandHandler("log", handlers.on_log, filters=allowed & new_msg))
     app.add_handler(CommandHandler("forget", handlers.on_forget, filters=allowed))
+    app.add_handler(CommandHandler("go", handlers.on_go, filters=allowed & new_msg))
     app.add_handler(MessageHandler(allowed & new_msg & filters.LOCATION, handlers.on_location))
     app.add_handler(MessageHandler(
         allowed & new_msg & (filters.PHOTO | filters.Document.IMAGE), handlers.on_photo))

@@ -86,8 +86,10 @@ beat a vague summary.
 (an anecdote, not a pattern), missing conditions. Do not dress up guesses as patterns.
 - General fishing knowledge is welcome when it helps, but label it as general and \
 never present it as coming from their log.
-- For "should I go / where / when" questions, combine forecast_conditions, \
-similar_trips and find_tips, then give a clear call.
+- For "should I go / where / when" questions, call recommend_trip (pass "when" \
+and any spot as the user said them). Its verdict (go / maybe / no-go) is the call: \
+lead with it and never upgrade or overturn it. Explain it with its reasons and cite \
+its trips and tips; forecast_conditions, similar_trips and find_tips can add detail.
 - The tools are read-only. To add or fix a trip, the user sends a trip report as a \
 normal message (or /log <report>).
 
@@ -322,6 +324,16 @@ class Pal:
             save_turn(chat_id, prompt, answer.text, now, self.db_path, self.memory_turns,
                       self.memory_ttl)
         return answer
+
+    def remember(self, chat_id: int, question: str, answer: str,
+                 now: Optional[datetime] = None) -> None:
+        """Store an exchange answered without the model (e.g. /go) so that
+        follow-up questions ("why not the cove?") have it as context."""
+        now = now or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        save_turn(chat_id, user_message(question, now, self.tz), answer, now, self.db_path,
+                  self.memory_turns, self.memory_ttl)
 
     def forget(self, chat_id: int) -> int:
         return forget(chat_id, self.db_path)
