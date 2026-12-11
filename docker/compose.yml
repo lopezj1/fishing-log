@@ -1,0 +1,31 @@
+# fishing-log Telegram bot on the home server (#63). See docs/deploy.md.
+#   docker compose -f docker/compose.yml up -d --build
+# Paths are relative to this file. Secrets come from the repo's .env (gitignored).
+# Long polling, so no ports. Nightly backups: docker/backup.sh (#64).
+name: fishing-log
+services:
+  bot:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: fishing-log:latest
+    user: "1000:1000"
+    # tini as PID 1: forwards SIGTERM to the bot and reaps children.
+    init: true
+    env_file:
+      - path: ../.env
+        required: true
+    environment:
+      # Wins over any FISHING_LOG_DATA_DIR in .env (that one is a host path).
+      FISHING_LOG_DATA_DIR: /data
+    # SQLite DB, photos, spots.json, caches. Keep it on local disk, not a network share:
+    # SQLite locking is unreliable over NFS/SMB. Override the host path with
+    # FISHING_LOG_HOST_DATA_DIR (shell or docker/.env); default is the repo's data/.
+    volumes:
+      - ${FISHING_LOG_HOST_DATA_DIR:-../data}:/data
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
