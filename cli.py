@@ -24,6 +24,7 @@ Usage:
   python cli.py bot [--whoami]
   python cli.py similar --trip ID [-n 5] [--json]
   python cli.py similar --spot NAME [--at "YYYY-MM-DD HH:MM"] [-n 5] [--json]
+  python cli.py spot-summary [--spot NAME] [--by DIM ...] [--min-outings 3] [--json]
 """
 
 import argparse
@@ -366,6 +367,23 @@ def cmd_similar(args):
         print(similar.format_table(target, matches))
 
 
+def cmd_spot_summary(args):
+    import json
+
+    from pipeline import spot_summary
+
+    try:
+        summaries = spot_summary.spot_summaries(args.spot, dimensions=args.by,
+                                                min_outings=args.min_outings)
+    except (LookupError, ValueError) as exc:
+        print(exc.args[0] if exc.args else exc, file=sys.stderr)
+        sys.exit(1)
+    if args.json:
+        print(json.dumps(spot_summary.to_json(summaries, args.min_outings), indent=2))
+    else:
+        print(spot_summary.format_text(summaries, args.min_outings))
+
+
 def cmd_db(args):
     if args.db_command == "migrate":
         before, after = db.migrate(verbose=True)
@@ -589,6 +607,20 @@ def main():
     p_similar.add_argument("--offline", action="store_true",
                            help="With --spot: skip tide/weather lookups (sun, moon, season only)")
 
+    # spot-summary
+    from pipeline.spot_summary import DIMENSION_NAMES, MIN_OUTINGS
+    p_spot_summary = sub.add_parser(
+        "spot-summary",
+        help="Per-spot outcomes by tide stage, water temp, moon and more (skunks included)",
+    )
+    p_spot_summary.add_argument("--spot", help="Spot name or alias (default: every spot)")
+    p_spot_summary.add_argument("--by", nargs="+", choices=DIMENSION_NAMES, metavar="DIM",
+                                help=f"Only these dimensions: {', '.join(DIMENSION_NAMES)}")
+    p_spot_summary.add_argument("--min-outings", type=int, default=MIN_OUTINGS,
+                                help="Buckets with fewer outings are flagged and never "
+                                     f"called best (default {MIN_OUTINGS})")
+    p_spot_summary.add_argument("--json", action="store_true", help="Machine-readable output")
+
     args = parser.parse_args()
     if args.command == "similar" and args.at and args.trip is not None:
         parser.error("--at goes with --spot, not --trip")
@@ -614,6 +646,7 @@ def main():
         "reparse": cmd_reparse,
         "bot": cmd_bot,
         "similar": cmd_similar,
+        "spot-summary": cmd_spot_summary,
     }
 
     dispatch[args.command](args)
