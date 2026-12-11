@@ -260,3 +260,14 @@ only uses them to repair end times.
   comes from season words, a leading M/D date or month names; the spot from a
   label naming a spot or the single spot the text mentions. FL Notes tips get
   `conditions = {"region": "Florida"}`.
+
+## Workbook export (`fishing-log export-xlsx`)
+
+`pipeline/export_xlsx.py` writes the `log_sheet` view to a **Log** sheet with
+the headers above, in order. Every header must map to an import-xlsx field
+(`import_xlsx.log_field`), so an export can be imported again. Date and the
+time columns are written as date / time-of-day cells; the other values as the
+view returns them, except that a single lure Weight becomes a number and, for
+trips with several species, Qty and Max Weight hold one value per species
+(when the per-species catches add up to the view's total). `--since` /
+`--until` filter on Date.

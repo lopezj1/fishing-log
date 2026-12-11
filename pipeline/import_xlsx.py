@@ -459,6 +459,12 @@ def _norm_header(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip().lower()
 
 
+def log_field(header: Any) -> Optional[str]:
+    """Field name the importer reads a Log column header as (None: ignored).
+    The exporter uses it too, so both sides share one column mapping."""
+    return LOG_COLUMNS.get(_norm_header(header))
+
+
 def _find_sheet(wb, name: str):
     for ws_name in wb.sheetnames:
         if _norm_header(ws_name) == name.lower():
@@ -472,10 +478,9 @@ def read_log_rows(ws, report: ImportReport) -> list[tuple[int, dict[str, Any]]]:
     header = next(rows, None) or ()
     index: dict[str, int] = {}
     for i, h in enumerate(header):
-        key = _norm_header(h)
-        if not key:
+        if not _norm_header(h):
             continue
-        field = LOG_COLUMNS.get(key)
+        field = log_field(h)
         if field is None:
             report.warn("Log header", "unknown_column", f"column '{clean_text(h)}' ignored")
         elif field not in index:
