@@ -9,6 +9,7 @@ Usage:
   python cli.py import-trips <csv_file>
   python cli.py import-catches <csv_file>
   python cli.py import-xlsx [path] [--dry-run] [--verbose]
+  python cli.py export-xlsx [-o PATH] [--since DATE] [--until DATE] [--force]
   python cli.py enrich <trip_id>
   python cli.py enrich --all [--refresh]
   python cli.py analyze
@@ -87,6 +88,18 @@ def cmd_import_xlsx(args):
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
     print(format_report(report, verbose=args.verbose))
+
+
+def cmd_export_xlsx(args):
+    from pipeline.export_xlsx import export_workbook
+
+    try:
+        result = export_workbook(Path(args.output) if args.output else None,
+                                 since=args.since, until=args.until, force=args.force)
+    except (FileExistsError, ValueError) as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"Wrote {result.rows} trip(s) to {result.path}")
 
 
 def cmd_enrich(args):
@@ -452,6 +465,22 @@ def main():
     p_xlsx.add_argument("-v", "--verbose", action="store_true",
                         help="List every warning with its sheet row")
 
+    # export-xlsx
+    p_export = sub.add_parser(
+        "export-xlsx",
+        help="Write the log_sheet view to an .xlsx in the Log sheet's layout",
+    )
+    p_export.add_argument(
+        "-o", "--output",
+        help="Output .xlsx (default: $FISHING_LOG_DATA_DIR/exports/Fishing Log <today>.xlsx)",
+    )
+    p_export.add_argument("--since", metavar="YYYY-MM-DD",
+                          help="Only trips on or after this date")
+    p_export.add_argument("--until", metavar="YYYY-MM-DD",
+                          help="Only trips on or before this date")
+    p_export.add_argument("--force", action="store_true",
+                          help="Overwrite the output file if it exists")
+
     # enrich
     p_enrich = sub.add_parser("enrich", help="Fetch environmental data for trip(s)")
     p_enrich.add_argument("trip_id", nargs="?", type=int, help="Trip ID")
@@ -574,6 +603,7 @@ def main():
         "import-trips": cmd_import_trips,
         "import-catches": cmd_import_catches,
         "import-xlsx": cmd_import_xlsx,
+        "export-xlsx": cmd_export_xlsx,
         "enrich": cmd_enrich,
         "daily": cmd_daily,
         "analyze": cmd_analyze,

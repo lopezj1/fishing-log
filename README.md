@@ -183,6 +183,22 @@ skip rows already imported. The report lists imported/skipped rows and warnings
 by category (repaired Excel date ranges, guessed am/pm, unknown spots, ...).
 See `pipeline/import_xlsx.py` and docs/schema.md for the column mapping.
 
+**Back to a spreadsheet (.xlsx):**
+
+```bash
+fishing-log export-xlsx                        # $FISHING_LOG_DATA_DIR/exports/Fishing Log <today>.xlsx
+fishing-log export-xlsx -o log.xlsx --since 2024-01-01 --until 2024-12-31
+fishing-log export-xlsx -o log.xlsx --force    # overwrite an existing file
+```
+
+Writes the `log_sheet` view as a **Log** sheet in the original layout: the same
+31 headers in the same order, sheet units (mph, ft, inHg, °F, lb, oz), real
+date and time cells, comma-separated multi-value cells. Trips with several
+species list Qty and Max Weight per species. The columns use import-xlsx's
+mapping, so importing an export into an empty database reproduces the same
+rows. Don't import it back into the database it came from: trips whose Spot
+cell was an alias would come in twice.
+
 **Trips from Google Sheets CSV:**
 
 ```bash
@@ -394,6 +410,8 @@ fishing-log/
 │   ├── similar.py       # Similar-trip search (weighted, explainable)
 │   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
+│   ├── import_xlsx.py   # Fishing Log workbook import (`fishing-log import-xlsx`)
+│   ├── export_xlsx.py   # log_sheet view -> .xlsx (`fishing-log export-xlsx`)
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
 │   ├── capture.py       # Messages -> parsed trip -> DB; reparse
