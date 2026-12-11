@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from pipeline.pal import conditions, query, tips
+from pipeline.pal import conditions, query, similar_trips, tips
 from pipeline.pal.common import ToolError
 
 UNITS_NOTE = ("Units: SI (m/s, degC, hPa, mm, m); catch weights in lb and lengths in in. "
@@ -205,6 +205,29 @@ TOOLS: tuple[PalTool, ...] = (
             "limit": _int("How many tips (default 8, max 30).", 1, tips.MAX_LIMIT),
         }),
         func=tips.find_tips,
+    ),
+    PalTool(
+        name="similar_trips",
+        description=(
+            "Past trips whose conditions were most like a given trip (trip_id) or like a "
+            "spot at a moment (spot, at; default now, forecast or past). Compares spot, "
+            "date of year, season, tide stage and hours from high, moon, sun phase, wind, "
+            "pressure trend, water/air temp and recent rain. Each match has trip_id, date, "
+            "spots, a 0-1 score, why it is similar and how I did (fish, species, rate). "
+            "Use for 'how do I usually do in conditions like this' and pre-trip advice; "
+            "cite matches by trip_id and date. " + UNITS_NOTE),
+        input_schema=_schema({
+            "trip_id": _int("Find trips like this stored trip.", 1),
+            "spot": SPOT,
+            "at": _str("Local time at the spot, 'YYYY-MM-DDTHH:MM' (with spot only; "
+                       "default now)."),
+            "fetch_conditions": {"type": "boolean",
+                                 "description": "Look up tides and weather for the spot "
+                                                "target (default true). False matches on "
+                                                "spot, date, season, sun and moon only."},
+            "n": _int("How many matches (default 5, max 15).", 1, similar_trips.MAX_N),
+        }),
+        func=similar_trips.similar_trips,
     ),
 )
 
