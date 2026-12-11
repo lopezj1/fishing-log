@@ -41,7 +41,7 @@ def cmd_ingest(args):
 
     if args.all:
         trip_ids = ingest_all(config.FITS_DIR)
-        print(f"Ingested {len(trip_ids)} new trip(s).")
+        print(f"Ingested {len(trip_ids)} FIT file(s) into new or matching trips.")
     elif args.fit_file:
         fit_path = Path(args.fit_file)
         if not fit_path.exists():
@@ -49,7 +49,7 @@ def cmd_ingest(args):
             sys.exit(1)
         tid = ingest_fit(fit_path)
         if tid:
-            print(f"Trip {tid} created.")
+            print(f"Done: trip {tid}.")
     else:
         print("ERROR: Provide a .FIT file path or --all")
         sys.exit(1)

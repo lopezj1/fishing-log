@@ -69,6 +69,9 @@ class Trip:
     # Importer bookkeeping (migration 0005)
     source_key: Optional[str] = None            # stable source-row identity
     import_flags: Optional[str] = None          # JSON list of repairs/ambiguities
+    # FIT matching (migration 0009)
+    fit_activity_key: Optional[str] = None      # FIT activity identity (path-independent)
+    fit_filled: Optional[str] = None            # JSON list of fields a FIT filled on an existing trip
     id: Optional[int] = None
 
 
