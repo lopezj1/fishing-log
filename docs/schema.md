@@ -75,6 +75,7 @@ row becomes one `observations` row with `who='me'`, `qty=1`,
 | `gps_track` | FIT track points (unchanged) |
 
 Helpers in `pipeline/db.py`: `connect()` (connection context manager),
+`connect_readonly()` (read-only, used by the pal tools in `pipeline/pal/`),
 `migrate()`, `upsert_spot` / `get_spot` / `list_spots` / `delete_spot` /
 `add_spot_alias`, `find_spot()` (exact name → alias → punctuation-insensitive →
 difflib fuzzy, all case-insensitive), `resolve_spots()` (comma-separated Spot

@@ -254,6 +254,34 @@ them in `$FISHING_LOG_DATA_DIR/similar_weights.json` (0 turns a feature off):
 {"spot": 4, "water_temp": 2, "air_temp": 0}
 ```
 
+### Fishing pal tools
+
+`pipeline/pal/` holds the read-only tools the fishing pal (Claude, through
+tool use) calls to answer questions from your log. None of them runs SQL
+from its input or writes to the database (they open it read-only):
+
+| Tool | What it answers |
+|---|---|
+| `find_trips` | Trips by spot, dates, species, outcome (caught/skunk, `min_fish`), season, type, tide stage; "when did I last do well at X" |
+| `get_trip` | One trip in full: observations, tide/sun times, notes, tips |
+| `catch_stats` | Trips and fish grouped by spot, species, season, month, year, tide stage, sun phase, type |
+| `find_observations` | Individual catches and sightings (mine, other anglers', reports) |
+| `list_spots` | Known spots with trip counts |
+| `forecast_conditions` | Weather, water temp, waves, tides, sun and moon for a spot and future window, with the same fields as enrichment |
+| `find_tips` | Your tips ranked by spot, season and conditions, with ids to cite |
+
+`pipeline.pal.registry.definitions()` gives the Messages API tool definitions
+and `registry.tool_result(tool_use_block)` runs one. Try them by hand:
+
+```bash
+fishing-log pal                                   # list tools and their arguments
+fishing-log pal find_trips '{"spot": "Example Jetty", "outcome": "caught", "limit": 1}'
+fishing-log pal forecast_conditions '{"spot": "ej", "start": "2026-06-12T18:00", "hours": 4}'
+```
+
+Conditions are in SI units (m/s, °C, hPa, mm, m), as stored; catch weights
+and lengths in lb / in.
+
 ### Parse a free-text trip message
 
 Turns a texted trip report into structured JSON with Claude (`claude-opus-5-5`, structured outputs). Nothing is saved yet. Needs Anthropic credentials (`ANTHROPIC_API_KEY` or `ant auth login`).
@@ -393,6 +421,7 @@ fishing-log/
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── similar.py       # Similar-trip search (weighted, explainable)
 │   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
+│   ├── pal/             # Fishing pal tools: query, conditions, tips + tool registry
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
