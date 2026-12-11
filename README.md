@@ -365,7 +365,16 @@ How a conversation works:
 - Send photos to attach them; they are stored under
   `$FISHING_LOG_DATA_DIR/photos/` and linked to the trip (and to the catch when
   the trip has a single catch group). A caption is parsed like a message.
-- `/status` shows the draft, `/retry` re-parses it (e.g. after an API error).
+- After a save the bot asks at most two quick questions per trip about what
+  you didn't mention and no API can supply, most useful first: whether you
+  caught anything, the lure or bait a catch came on, water clarity, baitfish,
+  lure weight in oz. Just reply in your own words: the answer is parsed with
+  the trip's messages (it is kept as a raw message too) and saved straight
+  into the trip when it only fills those fields; if it changes anything else
+  you get the usual update draft to confirm. Reply `skip` (or `/skip`, `ok`)
+  to leave them; any message after the merge window starts fresh.
+- `/status` shows the draft (or open follow-up questions), `/retry` re-parses
+  it (e.g. after an API error).
 
 Drafts are kept in the database, so restarting the bot loses nothing.
 
@@ -425,7 +434,7 @@ fishing-log db version
 | `tips` | Lessons learned, optionally linked to a spot, season and conditions |
 | `gps_track` | Full GPS track points from FIT files |
 | `trip_messages`, `trip_photos` | Raw messages (text and location pins) and photos per captured trip |
-| `bot_drafts`, `bot_seen_messages` | Telegram bot state: unconfirmed drafts and handled message ids |
+| `bot_drafts`, `bot_seen_messages`, `bot_followups` | Telegram bot state: unconfirmed drafts, handled message ids, follow-up questions asked per trip |
 | `trip_conditions` (view) | Effective conditions: observed value wins, else API value |
 | `log_sheet` (view) | One row per trip in the Fishing Log sheet's 31 columns |
 
@@ -460,7 +469,7 @@ fishing-log/
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner
 │   ├── capture.py       # Messages -> parsed trip -> DB; reparse
-│   ├── bot/             # Telegram bot (core.py logic, telegram_app.py adapter)
+│   ├── bot/             # Telegram bot (core.py logic, followups.py questions, telegram_app.py adapter)
 ├── docs/schema.md       # Schema v2 and log_sheet column sources
 ├── docs/deploy.md       # Home server deployment, backups, restore
 ├── docker/             # Dockerfile, compose.yml, backup.sh, restore-test.sh

@@ -12,10 +12,16 @@ Flow (issues #58-#61):
 4. Location pins resolve to the nearest known spot within a radius, else a
    placeholder spot with the pin's coordinates. Photos are stored under the
    data dir and linked to the trip.
+5. After a save the bot asks for manual-only fields the messages left out
+   (lure, water clarity, bait, lure oz; see ``followups``), at most two per
+   trip. The next text message is the answer: it is re-parsed with the trip's
+   messages and applied directly when it only touches the asked fields, else
+   it becomes an update draft to confirm. "skip" (or /skip) dismisses them.
 
 Drafts live in the ``bot_drafts`` table and handled Telegram message ids in
 ``bot_seen_messages``, so a restart loses nothing and redelivered updates are
-ignored. Handlers return the reply texts; they never talk to Telegram.
+ignored; open follow-up questions live in ``bot_followups``. Handlers
+return the reply texts; they never talk to Telegram.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from pipeline import capture, db
+from pipeline.bot import followups
 from pipeline.capture import Photo, RawMessage, utc_iso
 from pipeline.parser.schema import ParsedTrip
 
@@ -41,6 +48,10 @@ _CONFIRM = {"ok", "okay", "k", "kk", "yes", "y", "yep", "yup", "save", "/save", 
             "looks good", "lgtm", "correct", "confirm", "\U0001F44D", "✅", "\U0001F44C"}
 _CANCEL = {"cancel", "/cancel", "discard", "drop", "delete"}
 _NEW = {"new", "/new", "new trip", "separate"}
+# "yes" confirms a draft but answers a follow-up ("Did you see any bait?").
+_YES = {"yes", "y", "yep", "yup"}
+_SKIP = {"skip", "/skip", "skip it", "pass", "later", "idk", "dunno", "not sure",
+         "don't know", "dont know", "no idea", "n/a", "na"}
 
 HELP = (
     "Send a trip report as a normal message, e.g.\n"
@@ -49,7 +60,10 @@ HELP = (
     "send a correction. Messages shortly after a saved trip are offered as "
     "additions to it (reply \"new\" for a separate trip). Send a location pin to "
     "set the spot, and photos to attach them.\n\n"
-    "/status shows the draft, /retry re-parses it, /cancel discards it."
+    "After saving I may ask one or two quick questions about things you didn't "
+    "mention (lure, water clarity, bait): just reply, or say \"skip\".\n\n"
+    "/status shows the draft, /retry re-parses it, /cancel discards it, "
+    "/skip skips follow-up questions."
 )
 
 
@@ -64,16 +78,22 @@ def merge_window_from_env() -> timedelta:
     return timedelta(hours=hours)
 
 
-def classify(text: str) -> Optional[str]:
-    """'confirm', 'cancel', 'new' or None for a short control reply."""
+def _norm(text: str) -> str:
     t = re.sub(r"[️\U0001F3FB-\U0001F3FF]", "", text or "").strip().lower()
-    t = t.rstrip(".! ")
+    return t.rstrip(".! ")
+
+
+def classify(text: str) -> Optional[str]:
+    """'confirm', 'cancel', 'new', 'skip' or None for a short control reply."""
+    t = _norm(text)
     if t in _CONFIRM:
         return "confirm"
     if t in _CANCEL:
         return "cancel"
     if t in _NEW:
         return "new"
+    if t in _SKIP:
+        return "skip"
     return None
 
 
@@ -96,6 +116,16 @@ class Draft:
     @property
     def has_text(self) -> bool:
         return any(m.is_text for m in self.messages)
+
+
+@dataclass
+class FollowUpRound:
+    """Open follow-up questions about a saved trip (a ``bot_followups`` row)."""
+    id: int
+    trip_id: int
+    keys: list[str]
+    questions: list[str]
+    asked_at: str
 
 
 class CaptureBot:
@@ -211,11 +241,17 @@ class CaptureBot:
                 log.info("Ignoring redelivered message %s", message_id)
                 return []
             draft = self.open_draft(chat_id, conn)
-            if action == "confirm":
-                return self._confirm(conn, draft)
-            if action == "cancel":
+            round_ = self._active_followup(conn, chat_id, sent) if draft is None else None
+            if round_ is not None:
+                if action is not None and _norm(text) not in _YES:  # ok/skip/cancel/new
+                    self._close_followup(conn, round_.id, "skipped")
+                    return ["OK, skipped."]
+                pending = self._followup_draft(conn, chat_id, message_id, text, sent, round_)
+            elif action == "confirm":
+                return self._confirm(conn, draft, sent)
+            elif action == "cancel":
                 return self._cancel(conn, draft)
-            if action == "new" and draft is not None and draft.merge_trip_id is not None:
+            elif action == "new" and draft is not None and draft.merge_trip_id is not None:
                 draft.merge_trip_id = None
                 draft.updated_at = sent
                 self._write(conn, draft)
@@ -228,6 +264,8 @@ class CaptureBot:
                 draft.updated_at = sent
                 self._write(conn, draft)
                 pending = draft
+        if round_ is not None:
+            return self._apply_answer(round_, pending)
         return notes + self._reparse(pending)
 
     def handle_location(self, chat_id: int, message_id: Optional[int], lat: float, lon: float,
@@ -270,6 +308,13 @@ class CaptureBot:
     def cmd_status(self, chat_id: int) -> list[str]:
         draft = self.open_draft(chat_id)
         if draft is None:
+            with db.connect(self.db_path) as conn:
+                round_ = self._open_followup(conn, chat_id)
+            label = self.trip_label(round_.trip_id) if round_ is not None else None
+            if label is not None:
+                return [f"No open draft. Follow-up questions for trip {label['label']}:\n"
+                        + "\n".join(f"- {q}" for q in round_.questions)
+                        + '\nReply, or "skip".']
             return ["No open draft. Send a trip report to start one."]
         if draft.parsed is None:
             return [self._next_step(draft)]
@@ -284,6 +329,14 @@ class CaptureBot:
     def cmd_cancel(self, chat_id: int) -> list[str]:
         with db.connect(self.db_path) as conn:
             return self._cancel(conn, self.open_draft(chat_id, conn))
+
+    def cmd_skip(self, chat_id: int) -> list[str]:
+        with db.connect(self.db_path) as conn:
+            round_ = self._open_followup(conn, chat_id)
+            if round_ is None:
+                return ["No follow-up questions to skip."]
+            self._close_followup(conn, round_.id, "skipped")
+        return ["OK, skipped."]
 
     # ------------------------------------------------------------------
     # Internals
@@ -386,7 +439,7 @@ class CaptureBot:
         self._close(conn, draft, "discarded")
         return ["Draft discarded."]
 
-    def _confirm(self, conn, draft: Optional[Draft]) -> list[str]:
+    def _confirm(self, conn, draft: Optional[Draft], sent: Optional[str] = None) -> list[str]:
         if draft is None:
             return ["Nothing to save. Send a trip report first."]
         if draft.has_text and draft.parsed is None:
@@ -415,4 +468,91 @@ class CaptureBot:
         if label["review"]:
             reply += (f"\nNew spot(s) to review: {', '.join(label['review'])} "
                       "(see `fishing-log spots review`).")
-        return [reply]
+        ask = self._ask_followups(conn, draft.chat_id, trip_id, sent or utc_iso())
+        return [reply] + ([ask] if ask else [])
+
+    # ------------------------------------------------------------------
+    # Follow-up questions (#82)
+    # ------------------------------------------------------------------
+
+    def _open_followup(self, conn, chat_id: int) -> Optional[FollowUpRound]:
+        r = conn.execute("SELECT * FROM bot_followups WHERE chat_id=? AND status='open'",
+                         (chat_id,)).fetchone()
+        if r is None:
+            return None
+        return FollowUpRound(id=r["id"], trip_id=r["trip_id"], keys=json.loads(r["keys"]),
+                             questions=json.loads(r["questions"]), asked_at=r["asked_at"])
+
+    def _active_followup(self, conn, chat_id: int, sent: str) -> Optional[FollowUpRound]:
+        """The open round, unless it is older than the draft TTL (then expired)."""
+        round_ = self._open_followup(conn, chat_id)
+        if round_ is not None and _dt(sent) - _dt(round_.asked_at) > self.draft_ttl:
+            self._close_followup(conn, round_.id, "expired")
+            return None
+        return round_
+
+    def _close_followup(self, conn, round_id: int, status: str) -> None:
+        conn.execute("UPDATE bot_followups SET status=?, closed_at=? WHERE id=?",
+                     (status, utc_iso(), round_id))
+
+    def _ask_followups(self, conn, chat_id: int, trip_id: int, sent: str) -> Optional[str]:
+        """Open a round of questions for a just-saved trip; the text to send, or None."""
+        old = self._open_followup(conn, chat_id)
+        if old is not None:
+            self._close_followup(conn, old.id, "expired")
+        trip = db.get_trip(trip_id, self.db_path)
+        parsed = capture.stored_parsed(trip) if trip else None
+        asked = {k for (keys,) in conn.execute(
+            "SELECT keys FROM bot_followups WHERE trip_id=?", (trip_id,))
+            for k in json.loads(keys)}
+        picks = followups.pick(parsed, asked, followups.MAX_PER_TRIP - len(asked))
+        if not picks:
+            return None
+        questions = [f.question(parsed) for f in picks]
+        conn.execute("INSERT INTO bot_followups (chat_id, trip_id, keys, questions, asked_at) "
+                     "VALUES (?, ?, ?, ?, ?)",
+                     (chat_id, trip_id, json.dumps([f.key for f in picks]),
+                      json.dumps(questions), sent))
+        head = "A quick question" if len(questions) == 1 else "Two quick questions"
+        return (f'{head} (just reply, or "skip"):\n'
+                + "\n".join(f"- {q}" for q in questions))
+
+    def _followup_draft(self, conn, chat_id: int, message_id: Optional[int], text: str,
+                        sent: str, round_: FollowUpRound) -> Draft:
+        """An update draft for the trip holding the answer (asked = the questions)."""
+        draft = Draft(chat_id=chat_id, merge_trip_id=round_.trip_id, updated_at=sent)
+        draft.messages.append(RawMessage(
+            text=text, sent_at=sent, asked=list(round_.questions), source="telegram",
+            chat_id=chat_id, message_id=message_id))
+        self._write(conn, draft)
+        self._close_followup(conn, round_.id, "answered")
+        return draft
+
+    def _apply_answer(self, round_: FollowUpRound, draft: Draft) -> list[str]:
+        """Re-parse with the answer; save it straight into the trip when only the
+        asked fields change, else leave the update draft for "ok" as usual."""
+        replies = self._reparse(draft)
+        if draft.parsed is None:  # parse failed: the draft keeps the answer for /retry
+            return replies
+        trip = db.get_trip(round_.trip_id, self.db_path)
+        old = capture.stored_parsed(trip) if trip else None
+        if old is None:
+            return replies
+        changed = capture.changed_fields(old.model_dump(mode="json"),
+                                         draft.parsed.model_dump(mode="json"))
+        new_questions = set(draft.questions) - set(capture.questions(old))
+        if (draft.parsed.message_kind == "other" or new_questions
+                or not followups.in_scope(changed, round_.keys)):
+            return ["That changes more than I asked about, so please check it first.\n"
+                    + replies[-1]]
+        with db.connect(self.db_path) as conn:
+            capture.merge_into_trip(round_.trip_id, draft.messages, draft.parsed,
+                                    source="telegram", db_path=self.db_path,
+                                    radius_m=self.radius_m, conn=conn)
+            self._close(conn, draft, "saved", round_.trip_id)
+        label = self.trip_label(round_.trip_id)["label"]
+        lines = followups.describe(round_.keys, draft.parsed) \
+            if followups.relevant(changed) else []
+        if not lines:
+            return [f"Noted on trip {label} (no fields changed)."]
+        return [f"Thanks, updated trip {label}:\n" + "\n".join(lines)]
