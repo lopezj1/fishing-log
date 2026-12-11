@@ -9,6 +9,7 @@ Personal saltwater fishing log pipeline. Ingests Garmin `.FIT` activity files, e
 - **Catch logging** — interactive CLI entry or bulk CSV import
 - **Legacy import** — import historical trips from Google Sheets CSV exports
 - **Similar-trip search** — past trips with the most similar conditions (spot, season, tide, moon, light, wind, pressure, water temp) and how they went
+- **Per-spot window summaries** — each spot's outings, skunks, fish and fish/hour by tide stage, water temp, moon and more, with small samples flagged
 - **Pattern analysis** — catch rate tables grouped by tide phase, pressure trend, weather, wind, and more
 - **CSV export** — export summaries to `reports/` for use in spreadsheets
 
@@ -254,6 +255,33 @@ them in `$FISHING_LOG_DATA_DIR/similar_weights.json` (0 turns a feature off):
 {"spot": 4, "water_temp": 2, "air_temp": 0}
 ```
 
+### Spot summaries
+
+How each spot has gone, bucketed by tide stage, water temperature (5 °F bins),
+moon phase and illumination, spring/neap, light, season, pressure trend and
+wind direction. Every outing counts, skunks included, and each bucket shows
+its counts (outings, skunks, fish, hours, fish/hour) so a "best" window
+backed by two trips reads as what it is.
+
+```bash
+fishing-log spot-summary                        # every spot, most-fished first
+fishing-log spot-summary --spot ej              # one spot (name or alias)
+fishing-log spot-summary --by tide_stage water_temp moon_phase
+fishing-log spot-summary --spot ej --json       # structured, for other tools
+```
+
+Buckets with fewer than `--min-outings` (default 3) outings are marked `*`.
+A dimension's **best** bucket is the highest fish/hour among buckets with
+enough outings, and is only named when at least two such buckets exist.
+Conditions are per trip and follow the "observed wins" rule (tide stage at
+the midpoint, observed stages first; trip-mean water temperature). A trip
+linked to several spots counts at each. Fish/hour uses only outings with a
+known duration.
+
+From Python, `pipeline.spot_summary.spot_summaries(spot=None, dimensions=None,
+min_outings=3)` returns `SpotSummary` objects (`total`, `dimensions`,
+`best`; `.to_json()` for plain dicts).
+
 ### Parse a free-text trip message
 
 Turns a texted trip report into structured JSON with Claude (`claude-opus-5-5`, structured outputs). Nothing is saved yet. Needs Anthropic credentials (`ANTHROPIC_API_KEY` or `ant auth login`).
@@ -392,6 +420,7 @@ fishing-log/
 │   ├── derive_metrics.py# Pure functions: tide phase, pressure trend, sun phase, etc.
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── similar.py       # Similar-trip search (weighted, explainable)
+│   ├── spot_summary.py  # Per-spot outcomes by tide, water temp, moon, ...
 │   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
