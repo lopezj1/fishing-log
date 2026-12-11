@@ -94,3 +94,13 @@ def test_module_constants_follow_env(tmp_path, monkeypatch):
     finally:
         # Restore the original module state for the rest of the session.
         vars(config).update(saved)
+
+
+def test_recommend_thresholds():
+    s = Settings.from_env({})
+    assert (s.recommend_max_wind_mps, s.recommend_max_gust_mps, s.recommend_max_wave_m) == \
+        (11.0, 15.0, 2.5)
+    s = Settings.from_env({"RECOMMEND_MAX_GUST_MPS": "12.5", "RECOMMEND_CAUTION_WAVE_M": "1"})
+    assert s.recommend_max_gust_mps == 12.5 and s.recommend_caution_wave_m == 1.0
+    with pytest.raises(ValueError, match="RECOMMEND_MAX_WIND_MPS"):
+        Settings.from_env({"RECOMMEND_MAX_WIND_MPS": "gale"})

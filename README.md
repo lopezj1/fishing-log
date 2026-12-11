@@ -10,6 +10,7 @@ Personal saltwater fishing log pipeline. Ingests Garmin `.FIT` activity files, e
 - **Legacy import** — import historical trips from Google Sheets CSV exports
 - **Similar-trip search** — past trips with the most similar conditions (spot, season, tide, moon, light, wind, pressure, water temp) and how they went
 - **Fishing pal** — ask questions about your log in Telegram (or `fishing-log ask`); answers cite the trips and tips they come from
+- **Go/no-go** — "should I go tonight, and where?": the best spot and window from the forecast, similar past trips and your tips (`fishing-log recommend`, `/go`)
 - **Pattern analysis** — catch rate tables grouped by tide phase, pressure trend, weather, wind, and more
 - **CSV export** — export summaries to `reports/` for use in spreadsheets
 
@@ -68,6 +69,10 @@ All settings are optional environment variables (set them in `.env` or your shel
 | `DISPLAY_SPEED_UNIT` | `mph` | `mps`, `mph` or `knots` |
 | `DISPLAY_LENGTH_UNIT` | `in` | `cm` or `in` |
 | `DISPLAY_WEIGHT_UNIT` | `lb` | `kg` or `lb` |
+| `RECOMMEND_MAX_WIND_MPS` | `11` | Go/no-go: sustained wind (m/s, ~25 mph) that makes a window a hard no-go |
+| `RECOMMEND_MAX_GUST_MPS` | `15` | Go/no-go: gusts (m/s, ~34 mph) for a hard no-go |
+| `RECOMMEND_MAX_WAVE_M` | `2.5` | Go/no-go: wave height (m) for a hard no-go |
+| `RECOMMEND_CAUTION_WIND_MPS` / `_GUST_MPS` / `_WAVE_M` | `8` / `11` / `1.5` | Go/no-go: levels that cost points but are not a no-go |
 
 > The database always stores SI units (°C, m/s, cm, kg). Display units only affect analysis output and the fishing pal's answers.
 
@@ -271,6 +276,7 @@ from its input or writes to the database (they open it read-only):
 | `forecast_conditions` | Weather, water temp, waves, tides, sun and moon for a spot and future window, with the same fields as enrichment |
 | `find_tips` | Your tips ranked by spot, season and conditions, with ids to cite |
 | `similar_trips` | Past trips most like a given trip, or like a spot at a moment (forecast or past), and how they went |
+| `recommend_trip` | Go/no-go: the best spots and windows in a time range, with reasons citing trips and tips (see below) |
 
 `pipeline.pal.registry.definitions()` gives the Messages API tool definitions
 and `registry.tool_result(tool_use_block)` runs one. Try them by hand:
@@ -303,6 +309,53 @@ Settings: `FISHING_LOG_PAL_MODEL` (default `claude-opus-5-5`) and
 `FISHING_LOG_PAL_EFFORT` (default `medium`; `high` digs deeper, costs more).
 Each question is a handful of API requests; the tool definitions and system
 prompt are prompt-cached.
+
+### Go / no-go: where and when to fish
+
+`fishing-log recommend` answers "should I go, and where?" for a time range
+(default: the next 48 hours):
+
+```bash
+fishing-log recommend                              # next 48 h, every spot you have fished
+fishing-log recommend --when tonight
+fishing-log recommend --when "tomorrow morning" --spot ej
+fishing-log recommend --when saturday --region "Example Coast" --hours 4
+fishing-log recommend --when tonight --json        # full result, with the prediction record
+```
+
+`--when` takes now, today, tonight, this morning/afternoon/evening, tomorrow
+(morning/afternoon/evening/night), this weekend, a weekday, a date or a local
+start time (`2026-06-12T18:00`). Candidate spots are those with trips and
+coordinates (the 8 most fished), or `--spot` / `--region`. Each spot's forecast
+is fetched once for the range; every window of `--hours` (default 3) is then
+scored:
+
+- **Safety**: sustained wind, gusts or waves at the `RECOMMEND_MAX_*` limits,
+  or a thunderstorm, make the window a hard **no-go**; the `RECOMMEND_CAUTION_*`
+  levels and rain cost points.
+- **History**: the window's conditions (spot, date, season, tide, sun, moon,
+  wind, pressure, temperatures) are matched against every trip with the
+  similar-trip search. Matches at least 50% similar vote, weighted by
+  similarity (trips at other spots count less), on the share of trips that
+  caught fish and on fish per hour. Both are pulled towards your overall
+  averages, so one lucky trip is not a pattern.
+- **Tips**: your tips for the spot, season, tide stage, sun phase and wind;
+  tips that match the window's conditions add points.
+
+The score is 0-100. Confidence (low / medium / high) depends on how many
+similar trips there are and how many were at the same spot. The verdict is
+**go** from 55 with at least medium confidence and a weather forecast,
+**no-go** under 35 or on a safety limit, and **maybe** otherwise. The top
+non-overlapping windows per spot are ranked. Each candidate's reasons cite the
+trips (`date, spot (#trip_id)`) and tips (`tip #id`) behind it.
+
+The JSON result has `verdict`, `headline`, `best`, `candidates` (spot, local
+and UTC window, score, confidence, `no_go` rules, sample size, conditions,
+reasons, `trip_ids`, `tip_ids`), `notes` and `prediction`. `prediction` is a
+flat record (verdict, rating, spot, window, evidence ids, scoring version) for
+storing pre-trip predictions. In Telegram, `/go [when] [spot]` sends the same
+answer. Asking "should I go tonight?" lets the pal call the `recommend_trip`
+tool; the pal words the answer but keeps the computed verdict.
 
 ### Parse a free-text trip message
 
@@ -381,6 +434,11 @@ How a conversation works:
   are answers to the draft's questions.
 - `/ask <question>` always goes to the pal (also with a draft open);
   `/log <report>` always logs a trip; `/forget` clears the pal's memory.
+- `/go [when] [spot]` (e.g. `/go`, `/go tonight`, `/go tomorrow morning ej`)
+  gives a go/no-go call with the best spot and window, plus the trips and tips
+  behind it. It is computed directly, without Claude, so it is instant and
+  free. It goes into the pal's memory, so you can follow up with "why not the
+  cove?".
 
 Drafts and the pal's short conversation memory are kept in the database, so
 restarting the bot loses nothing.
@@ -453,7 +511,7 @@ fishing-log/
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── similar.py       # Similar-trip search (weighted, explainable)
 │   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
-│   ├── pal/             # Fishing pal: tools (query, conditions, tips, similar trips), registry, conversation loop
+│   ├── pal/             # Fishing pal: tools (query, conditions, tips, similar trips, go/no-go), registry, conversation loop
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner

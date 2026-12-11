@@ -445,7 +445,7 @@ def test_ask_and_log_command_handlers(handlers, env):
 def test_build_application_registers_guard_and_handlers(handlers):
     app = telegram_app.build_application("123456:TEST-TOKEN", handlers)
     assert any(h.callback == handlers.guard for h in app.handlers[-1])
-    assert len(app.handlers[0]) == 10
+    assert len(app.handlers[0]) == 11
 
 
 def test_token_is_redacted_from_logs():

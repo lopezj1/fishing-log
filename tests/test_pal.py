@@ -331,7 +331,8 @@ def test_definitions_shape():
     defs = registry.definitions()
     names = [d["name"] for d in defs]
     assert names == ["find_trips", "get_trip", "catch_stats", "find_observations",
-                     "list_spots", "forecast_conditions", "find_tips", "similar_trips"]
+                     "list_spots", "forecast_conditions", "find_tips", "similar_trips",
+                     "recommend_trip"]
     for d in defs:
         assert set(d) == {"name", "description", "input_schema"}
         schema = d["input_schema"]

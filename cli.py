@@ -23,6 +23,7 @@ Usage:
   python cli.py bot [--whoami]
   python cli.py similar --trip ID [-n 5] [--json]
   python cli.py similar --spot NAME [--at "YYYY-MM-DD HH:MM"] [-n 5] [--json]
+  python cli.py recommend [--when tonight] [--spot NAME | --region R] [--hours 3] [--json]
 """
 
 import argparse
@@ -355,6 +356,25 @@ def cmd_similar(args):
         print(similar.format_table(target, matches))
 
 
+def cmd_recommend(args):
+    """Go/no-go: the best spot and window to fish (#80)."""
+    import json
+
+    from pipeline.pal import recommend
+    from pipeline.pal.common import ToolError
+
+    try:
+        result = recommend.recommend(when=args.when, spot=args.spot, region=args.region,
+                                     hours=args.hours, limit=args.n)
+    except ToolError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(1)
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(recommend.format_text(result, alternatives=args.n - 1))
+
+
 def cmd_ask(args):
     """Ask the fishing pal one question from the terminal (#78)."""
     from pipeline.pal.conversation import Pal, PalError
@@ -599,6 +619,20 @@ def main():
     p_similar.add_argument("--offline", action="store_true",
                            help="With --spot: skip tide/weather lookups (sun, moon, season only)")
 
+    # recommend: go/no-go with spot and window
+    p_rec = sub.add_parser(
+        "recommend", help="Go/no-go: best spot and window from forecast, similar trips, tips")
+    p_rec.add_argument("--when", help="now, today, tonight, tomorrow [morning|evening], "
+                       "this weekend, saturday, YYYY-MM-DD or YYYY-MM-DDTHH:MM "
+                       "(default: the next 48 hours)")
+    rec_where = p_rec.add_mutually_exclusive_group()
+    rec_where.add_argument("--spot", help="Only this spot (default: spots with trips)")
+    rec_where.add_argument("--region", help="Only spots whose region contains this text")
+    p_rec.add_argument("--hours", type=float, help="Window length in hours (default 3)")
+    p_rec.add_argument("-n", type=int, default=3, help="Candidates to show (default 3)")
+    p_rec.add_argument("--json", action="store_true",
+                       help="Machine-readable output (with the prediction record)")
+
     # pal: run the fishing pal's tools by hand
     p_pal = sub.add_parser("pal", help="Run a fishing pal tool (no arguments: list them)")
     p_pal.add_argument("tool", nargs="?", help="Tool name, e.g. find_trips")
@@ -638,6 +672,7 @@ def main():
         "reparse": cmd_reparse,
         "bot": cmd_bot,
         "similar": cmd_similar,
+        "recommend": cmd_recommend,
         "pal": cmd_pal,
         "ask": cmd_ask,
     }

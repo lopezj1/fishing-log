@@ -17,6 +17,11 @@ Flow (issues #58-#61):
    no draft is open. When unsure, the message goes to the parser as before; if
    the parser says it is not a trip report, the pal answers it rather than the
    message being dropped. ``/log <report>`` always goes to trip capture.
+6. ``/go [when] [spot]`` answers "should I go?" directly from the
+   deterministic recommendation (``pipeline.pal.recommend``, #80), without the
+   language model: instant, free, and the verdict is exactly the computed one.
+   The exchange is stored in the pal's memory, so "why not the cove?" can
+   follow as a normal question.
 
 Drafts live in the ``bot_drafts`` table and handled Telegram message ids in
 ``bot_seen_messages``, so a restart loses nothing and redelivered updates are
@@ -60,6 +65,9 @@ HELP = (
     "Answers come from your trips and tips and cite them (#trip_id, tip #id). "
     "/ask always goes to the pal, /log always logs a trip report, /forget clears "
     "the pal's memory of our chat.\n\n"
+    "/go [when] [spot] gives a go/no-go call with the best spot and window, e.g. "
+    "/go, /go tonight, /go tomorrow morning ej, /go saturday. Reasons cite your "
+    "trips and tips.\n\n"
     "/status shows the draft, /retry re-parses it, /cancel discards it."
 )
 
@@ -161,6 +169,7 @@ class CaptureBot:
         radius_m: Optional[float] = None,
         db_path: Optional[Path] = None,
         pal: Any = None,
+        recommend_fn: Optional[Callable[..., dict]] = None,
     ):
         """``pal``: a ``pipeline.pal.conversation.Pal`` (anything with
         ``ask(chat_id, text, now=)`` returning an object with ``.text``, and
@@ -174,6 +183,8 @@ class CaptureBot:
         self.draft_ttl = (self.merge_window if self.merge_window > timedelta(0)
                           else timedelta(hours=DEFAULT_MERGE_WINDOW_HOURS))
         self.db_path = db_path
+        # ``recommend(when=, spot=, db_path=, now=) -> dict`` for /go (tests stub it).
+        self.recommend_fn = recommend_fn
 
     # ------------------------------------------------------------------
     # Persistence
@@ -316,6 +327,35 @@ class CaptureBot:
         if not (text or "").strip():
             return ["Send /log followed by the trip report."]
         return self.handle_text(chat_id, message_id, text, sent_at, mode="log")
+
+    def cmd_go(self, chat_id: int, text: str = "",
+               sent_at: datetime | str | None = None) -> list[str]:
+        """/go [when] [spot]: the go/no-go recommendation as a short text."""
+        from pipeline.pal import recommend
+        from pipeline.pal.common import ToolError
+
+        when, spot = recommend.split_args(text)
+        fn = self.recommend_fn or recommend.recommend
+        now = _dt(utc_iso(sent_at))
+        try:
+            result = fn(when=when, spot=spot, db_path=self.db_path, now=now)
+        except ToolError as e:
+            return [f"{e}\nUsage: /go [when] [spot], e.g. /go tonight or /go tomorrow "
+                    "morning Example Jetty."]
+        except Exception as e:  # noqa: BLE001 - tell the user, keep the bot running
+            log.warning("Recommendation failed for chat %s: %s: %s", chat_id,
+                        type(e).__name__, e)
+            return [f"I couldn't work out a recommendation just now ({type(e).__name__}). "
+                    "Try again in a bit."]
+        reply = recommend.format_text(result)
+        remember = getattr(self.pal, "remember", None)
+        if callable(remember):
+            try:
+                remember(chat_id, ("Should I go fishing? /go " + (text or "")).strip(), reply,
+                         now=now)
+            except Exception as e:  # noqa: BLE001 - memory is a nicety
+                log.warning("Could not store /go in pal memory: %s", e)
+        return [reply]
 
     def cmd_forget(self, chat_id: int) -> list[str]:
         if self.pal is None:

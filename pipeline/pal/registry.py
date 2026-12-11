@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from pipeline.pal import conditions, query, similar_trips, tips
+from pipeline.pal import conditions, query, recommend, similar_trips, tips
 from pipeline.pal.common import ToolError
 
 UNITS_NOTE = ("Units: SI (m/s, degC, hPa, mm, m); catch weights in lb and lengths in in. "
@@ -228,6 +228,36 @@ TOOLS: tuple[PalTool, ...] = (
             "n": _int("How many matches (default 5, max 15).", 1, similar_trips.MAX_N),
         }),
         func=similar_trips.similar_trips,
+    ),
+    PalTool(
+        name="recommend_trip",
+        description=(
+            "Go/no-go call for fishing: scores my spots (or one spot / region) over a time "
+            "range in windows of a few hours, from the forecast (hard no-go on dangerous "
+            "wind, gusts, waves or thunderstorms), how my most similar past trips went, and "
+            "my matching tips. Returns the overall verdict (go / maybe / no-go), a headline, "
+            "and ranked candidates with spot, local window, score 0-100, confidence (from "
+            "how many similar trips there are), safety rule hits, conditions and reasons "
+            "citing trip_ids and tip_ids. Use it first for 'should I go tonight', 'where "
+            "should I fish tomorrow', 'best window this weekend'. The verdict is the "
+            "decision: report it as given. " + UNITS_NOTE),
+        input_schema=_schema({
+            "when": _str("When, as the user said it: now, today, tonight, this morning, "
+                         "tomorrow, tomorrow morning/afternoon/evening/night, this weekend, a "
+                         "weekday (saturday), a date (YYYY-MM-DD) or a local start time "
+                         "(YYYY-MM-DDTHH:MM). Default: the next 48 hours."),
+            "start": _str("Explicit range start, local 'YYYY-MM-DDTHH:MM' (instead of when)."),
+            "end": _str("Explicit range end, local time (max 72 h after start)."),
+            "spot": _str("Only this spot (name or alias). Default: every spot I have fished "
+                         "that has coordinates."),
+            "region": _str("Only spots whose region contains this text."),
+            "hours": {"type": "number", "exclusiveMinimum": 0,
+                      "maximum": recommend.MAX_WINDOW_HOURS,
+                      "description": "How long I would fish, in hours (default 3)."},
+            "limit": _int("How many ranked candidates (default 3, max 10).", 1,
+                          recommend.MAX_LIMIT),
+        }),
+        func=recommend.recommend,
     ),
 )
 
