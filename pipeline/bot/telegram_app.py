@@ -161,6 +161,30 @@ class TelegramHandlers:
         await self._reply(update, await asyncio.to_thread(
             self.core.cmd_cancel, update.effective_chat.id))
 
+    async def _command_text(self, update, context, core_fn) -> None:
+        """/ask and /log: the text after the command goes to ``core_fn``."""
+        if not self.is_allowed(update):
+            return
+        msg = update.effective_message
+        parts = (msg.text or "").split(maxsplit=1)   # "/ask@bot question" -> question
+        await self._typing(update, context)
+        replies = await asyncio.to_thread(
+            core_fn, update.effective_chat.id, msg.message_id,
+            parts[1] if len(parts) > 1 else "", msg.date)
+        await self._reply(update, replies)
+
+    async def on_ask(self, update, context) -> None:
+        await self._command_text(update, context, self.core.cmd_ask)
+
+    async def on_log(self, update, context) -> None:
+        await self._command_text(update, context, self.core.cmd_log)
+
+    async def on_forget(self, update, context) -> None:
+        if not self.is_allowed(update):
+            return
+        await self._reply(update, await asyncio.to_thread(
+            self.core.cmd_forget, update.effective_chat.id))
+
     async def on_text(self, update, context) -> None:
         if not self.is_allowed(update):
             return
@@ -235,6 +259,9 @@ def build_application(token: str, handlers: TelegramHandlers):
     app.add_handler(CommandHandler("status", handlers.on_status, filters=allowed))
     app.add_handler(CommandHandler("retry", handlers.on_retry, filters=allowed))
     app.add_handler(CommandHandler("cancel", handlers.on_cancel, filters=allowed))
+    app.add_handler(CommandHandler("ask", handlers.on_ask, filters=allowed & new_msg))
+    app.add_handler(CommandHandler("log", handlers.on_log, filters=allowed & new_msg))
+    app.add_handler(CommandHandler("forget", handlers.on_forget, filters=allowed))
     app.add_handler(MessageHandler(allowed & new_msg & filters.LOCATION, handlers.on_location))
     app.add_handler(MessageHandler(
         allowed & new_msg & (filters.PHOTO | filters.Document.IMAGE), handlers.on_photo))
@@ -250,7 +277,11 @@ def run(core: Optional[CaptureBot] = None, env: Optional[dict] = None) -> None:
 
     token, allowed = load_settings(env)
     setup_logging(token)
-    handlers = TelegramHandlers(core or CaptureBot(), allowed)
+    if core is None:
+        from pipeline.pal.conversation import Pal
+
+        core = CaptureBot(pal=Pal())
+    handlers = TelegramHandlers(core, allowed)
     app = build_application(token, handlers)
     log.info("Fishing-log bot polling; allowed chat ids: %s; merge window %s",
              sorted(allowed), handlers.core.merge_window)

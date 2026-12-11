@@ -32,6 +32,7 @@ explicitly.
 | 5 | `0005_xlsx_import.sql` | `trips.source_key` (unique), `trips.import_flags` (JSON), `trips.obs_moon_illumination_pct` / `obs_moon_phase`, `tips.source_key` (unique), for `import-xlsx` |
 | 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
 | 7 | `0007_observed_daily.sql` | Measured marine data on `environmental_data` (`observed_water_temp_c`, `water_temp_source`, `buoy_*`, `wave_height_source`), `rain_72h_mm`; tables `daily_conditions`, `river_discharge`; view `spot_daily_conditions`; `trip_conditions` rebuilt to prefer measured values |
+| 11 | `0011_pal_memory.sql` | Table `pal_turns`: the fishing pal's short per-chat conversation memory (numbered 11 to leave 8-10 to migrations in flight on other branches) |
 
 ### Trip capture (0006)
 

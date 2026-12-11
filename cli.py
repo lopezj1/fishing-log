@@ -327,8 +327,10 @@ def cmd_bot(args):
               "Anthropic credential is configured.", file=sys.stderr)
     window = (timedelta(hours=args.merge_window_hours)
               if args.merge_window_hours is not None else None)
+    from pipeline.pal.conversation import Pal
+
     print("Bot running (long polling). Ctrl-C to stop.")
-    telegram_app.run(CaptureBot(merge_window=window))
+    telegram_app.run(CaptureBot(merge_window=window, pal=Pal()))
 
 
 def cmd_similar(args):
@@ -351,6 +353,23 @@ def cmd_similar(args):
         print(json.dumps(similar.to_json(target, matches, weights), indent=2))
     else:
         print(similar.format_table(target, matches))
+
+
+def cmd_ask(args):
+    """Ask the fishing pal one question from the terminal (#78)."""
+    from pipeline.pal.conversation import Pal, PalError
+
+    try:
+        answer = Pal().ask(args.chat, " ".join(args.question))
+    except PalError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+    print(answer.text)
+    if args.verbose:
+        for call in answer.tool_calls:
+            flag = " (error)" if call["is_error"] else ""
+            print(f"  tool {call['name']} {call['input']}{flag}", file=sys.stderr)
+        print(f"  {answer.iterations} request(s), usage {answer.usage}", file=sys.stderr)
 
 
 def cmd_pal(args):
@@ -586,6 +605,15 @@ def main():
     p_pal.add_argument("input", nargs="?",
                        help='Tool input as JSON, e.g. \'{"spot": "Example Jetty"}\'')
 
+    # ask: the fishing pal from the terminal
+    p_ask = sub.add_parser("ask", help="Ask the fishing pal a question about the log")
+    p_ask.add_argument("question", nargs="+", help="The question")
+    p_ask.add_argument("--chat", type=int, default=0,
+                       help="Conversation memory to use (default 0, the terminal; "
+                            "a Telegram chat id continues that chat)")
+    p_ask.add_argument("-v", "--verbose", action="store_true",
+                       help="Also print the tool calls and token usage")
+
     args = parser.parse_args()
     if args.command == "similar" and args.at and args.trip is not None:
         parser.error("--at goes with --spot, not --trip")
@@ -611,6 +639,7 @@ def main():
         "bot": cmd_bot,
         "similar": cmd_similar,
         "pal": cmd_pal,
+        "ask": cmd_ask,
     }
 
     dispatch[args.command](args)
