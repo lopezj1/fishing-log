@@ -582,21 +582,24 @@ def trip_outcome(trip: dict, catches: list[dict]) -> Outcome:
     )
 
 
-def load_trips(db_path: Optional[Path] = None) -> list[tuple[Conditions, Outcome]]:
-    """Every stored trip as (conditions, outcome)."""
-    with db.connect(db_path) as conn:
-        trips = [dict(r) for r in conn.execute("SELECT * FROM trips ORDER BY id")]
-        envs = {r["trip_id"]: dict(r) for r in conn.execute("SELECT * FROM environmental_data")}
-        spots: dict[int, list[dict]] = {}
-        for r in conn.execute(
-                """SELECT ts.trip_id, s.* FROM trip_spots ts JOIN spots s ON s.id = ts.spot_id
-                   ORDER BY ts.trip_id, ts.position"""):
-            spots.setdefault(r["trip_id"], []).append(dict(r))
-        catches: dict[int, list[dict]] = {}
-        for r in conn.execute(
-                "SELECT trip_id, species, qty, max_weight_lb FROM observations "
-                "WHERE who='me' AND trip_id IS NOT NULL ORDER BY id"):
-            catches.setdefault(r["trip_id"], []).append(dict(r))
+def load_trips(db_path: Optional[Path] = None, conn=None) -> list[tuple[Conditions, Outcome]]:
+    """Every stored trip as (conditions, outcome). Uses ``conn`` when given
+    (e.g. a read-only one from ``db.connect_readonly``), else opens its own."""
+    if conn is None:
+        with db.connect(db_path) as own:
+            return load_trips(conn=own)
+    trips = [dict(r) for r in conn.execute("SELECT * FROM trips ORDER BY id")]
+    envs = {r["trip_id"]: dict(r) for r in conn.execute("SELECT * FROM environmental_data")}
+    spots: dict[int, list[dict]] = {}
+    for r in conn.execute(
+            """SELECT ts.trip_id, s.* FROM trip_spots ts JOIN spots s ON s.id = ts.spot_id
+               ORDER BY ts.trip_id, ts.position"""):
+        spots.setdefault(r["trip_id"], []).append(dict(r))
+    catches: dict[int, list[dict]] = {}
+    for r in conn.execute(
+            "SELECT trip_id, species, qty, max_weight_lb FROM observations "
+            "WHERE who='me' AND trip_id IS NOT NULL ORDER BY id"):
+        catches.setdefault(r["trip_id"], []).append(dict(r))
     return [(trip_conditions(t, envs.get(t["id"]), spots.get(t["id"], [])),
              trip_outcome(t, catches.get(t["id"], []))) for t in trips]
 
@@ -607,14 +610,15 @@ def load_trips(db_path: Optional[Path] = None) -> list[tuple[Conditions, Outcome
 
 def conditions_for(spot_name: str, at_local: Optional[datetime] = None,
                    db_path: Optional[Path] = None, now: Optional[datetime] = None,
-                   fetch: bool = True) -> Conditions:
+                   fetch: bool = True, conn=None) -> Conditions:
     """Conditions at a spot at a moment (naive ``at_local`` = the spot's local
     time; default now). Tides from NOAA predictions, sun/moon/season locally,
     weather and water temperature from Open-Meteo (forecast for future times).
-    ``fetch=False`` skips the network (tides and weather stay unknown)."""
+    ``fetch=False`` skips the network (tides and weather stay unknown).
+    ``conn`` (e.g. read-only) is used for the spot lookup when given."""
     from pipeline import fetch_env, forecast
 
-    spot = db.find_spot(spot_name, db_path)
+    spot = db.find_spot(spot_name, db_path, conn=conn)
     if spot is None:
         raise LookupError(f"No spot matches '{spot_name}'.")
     lat, lon = spot.lat, spot.lon

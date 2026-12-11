@@ -9,6 +9,7 @@ Personal saltwater fishing log pipeline. Ingests Garmin `.FIT` activity files, e
 - **Catch logging** — interactive CLI entry or bulk CSV import
 - **Legacy import** — import historical trips from Google Sheets CSV exports
 - **Similar-trip search** — past trips with the most similar conditions (spot, season, tide, moon, light, wind, pressure, water temp) and how they went
+- **Fishing pal** — ask questions about your log in Telegram (or `fishing-log ask`); answers cite the trips and tips they come from
 - **Pattern analysis** — catch rate tables grouped by tide phase, pressure trend, weather, wind, and more
 - **CSV export** — export summaries to `reports/` for use in spreadsheets
 
@@ -68,7 +69,7 @@ All settings are optional environment variables (set them in `.env` or your shel
 | `DISPLAY_LENGTH_UNIT` | `in` | `cm` or `in` |
 | `DISPLAY_WEIGHT_UNIT` | `lb` | `kg` or `lb` |
 
-> The database always stores SI units (°C, m/s, cm, kg). Display units only affect analysis output.
+> The database always stores SI units (°C, m/s, cm, kg). Display units only affect analysis output and the fishing pal's answers.
 
 ### Spots and NOAA stations
 
@@ -269,6 +270,7 @@ from its input or writes to the database (they open it read-only):
 | `list_spots` | Known spots with trip counts |
 | `forecast_conditions` | Weather, water temp, waves, tides, sun and moon for a spot and future window, with the same fields as enrichment |
 | `find_tips` | Your tips ranked by spot, season and conditions, with ids to cite |
+| `similar_trips` | Past trips most like a given trip, or like a spot at a moment (forecast or past), and how they went |
 
 `pipeline.pal.registry.definitions()` gives the Messages API tool definitions
 and `registry.tool_result(tool_use_block)` runs one. Try them by hand:
@@ -281,6 +283,26 @@ fishing-log pal forecast_conditions '{"spot": "ej", "start": "2026-06-12T18:00",
 
 Conditions are in SI units (m/s, °C, hPa, mm, m), as stored; catch weights
 and lengths in lb / in.
+
+### Ask the fishing pal
+
+The pal is Claude with the tools above: it looks things up in your log, then
+answers briefly (sized for a phone) and cites what it used, trips as
+`date, spot (#trip_id)` and tips as `tip #id`. It says so when the data is thin,
+and converts units to your `DISPLAY_*` settings. In Telegram, just ask (see
+below); from the terminal:
+
+```bash
+fishing-log ask "when did I last do well at Example Jetty?"
+fishing-log ask -v "should I fish the cove tomorrow evening?"   # -v: tool calls, tokens
+```
+
+It remembers the last 6 questions and answers per chat for 2 hours, so
+follow-ups like "and in the fall?" work (`/forget` in Telegram clears it).
+Settings: `FISHING_LOG_PAL_MODEL` (default `claude-opus-5-5`) and
+`FISHING_LOG_PAL_EFFORT` (default `medium`; `high` digs deeper, costs more).
+Each question is a handful of API requests; the tool definitions and system
+prompt are prompt-cached.
 
 ### Parse a free-text trip message
 
@@ -350,8 +372,18 @@ How a conversation works:
   `$FISHING_LOG_DATA_DIR/photos/` and linked to the trip (and to the catch when
   the trip has a single catch group). A caption is parsed like a message.
 - `/status` shows the draft, `/retry` re-parses it (e.g. after an API error).
+- Ask a question instead ("when did I last do well at Example Jetty?") and the
+  fishing pal answers it from your log. A message goes to the pal when it is
+  clearly a question (ends in `?`, or starts like "what/when/where/how...",
+  "did I...", "show me...") and no draft is open. Anything unclear goes to the
+  trip parser first, and only if the parser says it is not a trip report does
+  the pal answer it, so a report is never lost. While a draft is open, replies
+  are answers to the draft's questions.
+- `/ask <question>` always goes to the pal (also with a draft open);
+  `/log <report>` always logs a trip; `/forget` clears the pal's memory.
 
-Drafts are kept in the database, so restarting the bot loses nothing.
+Drafts and the pal's short conversation memory are kept in the database, so
+restarting the bot loses nothing.
 
 ### Spots
 
@@ -421,7 +453,7 @@ fishing-log/
 │   ├── analysis.py      # Catch rate queries and table output
 │   ├── similar.py       # Similar-trip search (weighted, explainable)
 │   ├── forecast.py      # Read-only Open-Meteo forecast lookups for a moment
-│   ├── pal/             # Fishing pal tools: query, conditions, tips + tool registry
+│   ├── pal/             # Fishing pal: tools (query, conditions, tips, similar trips), registry, conversation loop
 │   ├── import_sheets.py # Legacy Google Sheets CSV import
 │   ├── catch_entry.py   # Interactive catch logging and CSV import
 │   └── fit_watcher.py   # FIT file directory scanner

@@ -12,6 +12,11 @@ Flow (issues #58-#61):
 4. Location pins resolve to the nearest known spot within a radius, else a
    placeholder spot with the pin's coordinates. Photos are stored under the
    data dir and linked to the trip.
+5. Questions go to the fishing pal (#78) instead: ``/ask <question>``
+   always, and a plain message when ``intent()`` is sure it is a question and
+   no draft is open. When unsure, the message goes to the parser as before; if
+   the parser says it is not a trip report, the pal answers it rather than the
+   message being dropped. ``/log <report>`` always goes to trip capture.
 
 Drafts live in the ``bot_drafts`` table and handled Telegram message ids in
 ``bot_seen_messages``, so a restart loses nothing and redelivered updates are
@@ -49,8 +54,38 @@ HELP = (
     "send a correction. Messages shortly after a saved trip are offered as "
     "additions to it (reply \"new\" for a separate trip). Send a location pin to "
     "set the spot, and photos to attach them.\n\n"
+    "Ask your fishing pal about your log, e.g.\n"
+    "\"When did I last do well at Example Jetty?\" or "
+    "\"/ask should I fish the cove tomorrow evening?\"\n"
+    "Answers come from your trips and tips and cite them (#trip_id, tip #id). "
+    "/ask always goes to the pal, /log always logs a trip report, /forget clears "
+    "the pal's memory of our chat.\n\n"
     "/status shows the draft, /retry re-parses it, /cancel discards it."
 )
+
+NO_PAL = "The fishing pal is not set up for this bot."
+
+# Routing heuristics for free text (``intent``). A question is a "?" at the
+# end, a request ("show me ..."), or a short wh- / yes-no question; trip-report
+# signs (time ranges, catch counts, "caught", "skunked") make it unsure.
+_ASK_START = re.compile(
+    r"^(tell me|show me|list|give me|compare|recommend|suggest|remind me|summari[sz]e|"
+    r"any (tips|advice|ideas))\b", re.IGNORECASE)
+_WH_START = re.compile(
+    r"^(what|what's|whats|when|where|where's|which|who|why|how|how's|hows)\b"
+    r"|^(do|does|did|is|are|was|were|can|could|would|will|should|shall|have|has)\s+"
+    r"(i|you|we|it|there|the|my|that|this|they|any)\b", re.IGNORECASE)
+_REPORT_SIGNS = (
+    re.compile(r"\b\d{1,2}(:\d{2})?\s*(am|pm)?\s*(-|–|to)\s*\d{1,2}(:\d{2})?\b",
+               re.IGNORECASE),
+    re.compile(r"\b(caught|landed|boated|hooked|skunk(ed)?|blanked|released|kept|"
+               r"fished|got out|went out|was out)\b", re.IGNORECASE),
+    re.compile(r"\b\d+\s*x?\s*(stripers?|bass|blues|bluefish|fluke|flounder|tog|tautog|"
+               r"weakfish|albies|albacore|bonito|scup|porgies|fish|keepers?|shorts?)\b",
+               re.IGNORECASE),
+)
+QUESTION_MAX_CHARS = 200
+_PAL_HINT = "(If that was a question for your fishing pal, send /ask <question>.)"
 
 
 def merge_window_from_env() -> timedelta:
@@ -74,6 +109,25 @@ def classify(text: str) -> Optional[str]:
         return "cancel"
     if t in _NEW:
         return "new"
+    return None
+
+
+def intent(text: str) -> Optional[str]:
+    """'question', 'report' or None (unsure) for a free-text message.
+
+    Deliberately cautious: only clear questions skip the trip parser, so a
+    trip report is never answered by the pal instead of being logged."""
+    t = (text or "").strip()
+    if not t:
+        return None
+    question = (t.endswith("?") or bool(_ASK_START.match(t))
+                or (len(t) <= QUESTION_MAX_CHARS and "\n" not in t
+                    and bool(_WH_START.match(t))))
+    report = any(p.search(t) for p in _REPORT_SIGNS)
+    if question and not report:
+        return "question"
+    if report and not question:
+        return "report"
     return None
 
 
@@ -106,8 +160,13 @@ class CaptureBot:
         merge_window: Optional[timedelta] = None,
         radius_m: Optional[float] = None,
         db_path: Optional[Path] = None,
+        pal: Any = None,
     ):
+        """``pal``: a ``pipeline.pal.conversation.Pal`` (anything with
+        ``ask(chat_id, text, now=)`` returning an object with ``.text``, and
+        ``forget(chat_id)``). None = no pal: every message goes to capture."""
         self.parse_fn = parse_fn or capture.default_parse_fn
+        self.pal = pal
         self.enrich_fn = enrich_fn
         self.merge_window = merge_window if merge_window is not None else merge_window_from_env()
         self.radius_m = radius_m
@@ -202,20 +261,31 @@ class CaptureBot:
     # ------------------------------------------------------------------
 
     def handle_text(self, chat_id: int, message_id: Optional[int], text: str,
-                    sent_at: datetime | str | None = None) -> list[str]:
+                    sent_at: datetime | str | None = None,
+                    mode: Optional[str] = None) -> list[str]:
+        """A text message. ``mode``: None routes automatically (see the module
+        docstring), "ask" sends it to the pal (/ask), "log" to capture (/log)."""
         sent = utc_iso(sent_at)
-        action = classify(text)
+        action = classify(text) if mode is None else None
         notes: list[str] = []
+        hint: list[str] = []
         with db.connect(self.db_path) as conn:
             if not self._mark_seen(conn, chat_id, message_id):
                 log.info("Ignoring redelivered message %s", message_id)
                 return []
             draft = self.open_draft(chat_id, conn)
-            if action == "confirm":
+            question = (mode is None and action is None and self.pal is not None
+                        and intent(text) == "question")
+            if question and draft is not None and not self._is_stale(draft, sent):
+                # An open draft takes answers and corrections: never divert them.
+                question, hint = False, [_PAL_HINT]
+            if mode == "ask" or question:
+                pending = None
+            elif action == "confirm":
                 return self._confirm(conn, draft)
-            if action == "cancel":
+            elif action == "cancel":
                 return self._cancel(conn, draft)
-            if action == "new" and draft is not None and draft.merge_trip_id is not None:
+            elif action == "new" and draft is not None and draft.merge_trip_id is not None:
                 draft.merge_trip_id = None
                 draft.updated_at = sent
                 self._write(conn, draft)
@@ -228,7 +298,30 @@ class CaptureBot:
                 draft.updated_at = sent
                 self._write(conn, draft)
                 pending = draft
-        return notes + self._reparse(pending)
+        if pending is None:
+            return self._ask_pal(chat_id, text, sent)
+        return notes + self._reparse(pending, allow_pal=mode != "log") + hint
+
+    def cmd_ask(self, chat_id: int, message_id: Optional[int], text: str,
+                sent_at: datetime | str | None = None) -> list[str]:
+        """/ask <question>: always the pal."""
+        if not (text or "").strip():
+            return ["Ask me something about your log, e.g. /ask when did I last do well "
+                    "at Example Jetty?"]
+        return self.handle_text(chat_id, message_id, text, sent_at, mode="ask")
+
+    def cmd_log(self, chat_id: int, message_id: Optional[int], text: str,
+                sent_at: datetime | str | None = None) -> list[str]:
+        """/log <report>: always trip capture, even if it reads like a question."""
+        if not (text or "").strip():
+            return ["Send /log followed by the trip report."]
+        return self.handle_text(chat_id, message_id, text, sent_at, mode="log")
+
+    def cmd_forget(self, chat_id: int) -> list[str]:
+        if self.pal is None:
+            return [NO_PAL]
+        self.pal.forget(chat_id)
+        return ["OK, I've cleared our conversation; the next question starts fresh."]
 
     def handle_location(self, chat_id: int, message_id: Optional[int], lat: float, lon: float,
                         sent_at: datetime | str | None = None) -> list[str]:
@@ -289,14 +382,28 @@ class CaptureBot:
     # Internals
     # ------------------------------------------------------------------
 
+    def _is_stale(self, draft: Draft, sent: str) -> bool:
+        """An unconfirmed draft idle longer than ``draft_ttl``."""
+        return bool(draft.updated_at) and _dt(sent) - _dt(draft.updated_at) > self.draft_ttl
+
+    def _ask_pal(self, chat_id: int, text: str, sent: str) -> list[str]:
+        if self.pal is None:
+            return [NO_PAL]
+        try:
+            answer = self.pal.ask(chat_id, text, now=_dt(sent))
+        except Exception as e:  # noqa: BLE001 - tell the user, keep the bot running
+            log.warning("Pal failed for chat %s: %s: %s", chat_id, type(e).__name__, e)
+            return [f"Your fishing pal couldn't answer just now ({type(e).__name__}). "
+                    "Try again in a bit."]
+        return [answer.text]
+
     def _draft_for_new_content(self, conn, chat_id: int, draft: Optional[Draft],
                                sent: str) -> tuple[list[str], Draft]:
         """The open draft, or a new one (merging into a recent trip when in window).
         A draft idle for longer than the merge window is set aside as 'expired'."""
         notes: list[str] = []
         now = _dt(sent)
-        if draft is not None and draft.updated_at and \
-                now - _dt(draft.updated_at) > self.draft_ttl:
+        if draft is not None and self._is_stale(draft, sent):
             self._close(conn, draft, "expired")
             notes.append(f"(Set aside an unconfirmed draft from {draft.updated_at[:16]} "
                          f"UTC; its messages are kept in the database as draft {draft.id}.)")
@@ -319,7 +426,7 @@ class CaptureBot:
                 return t["tz"]
         return None
 
-    def _reparse(self, draft: Draft) -> list[str]:
+    def _reparse(self, draft: Draft, allow_pal: bool = True) -> list[str]:
         if not draft.has_text:
             return [self._next_step(draft)]
         try:
@@ -329,13 +436,20 @@ class CaptureBot:
             log.warning("Parse failed for draft %s: %s: %s", draft.id, type(e).__name__, e)
             return [f"I couldn't parse that ({type(e).__name__}: {e}). Your message is kept "
                     "in the draft: send /retry to try again, a correction, or /cancel."]
-        only_this = (draft.merge_trip_id is None and len(draft.messages) == 1
+        to_pal = allow_pal and self.pal is not None
+        # With the pal, a lone non-report right after a saved trip is a question
+        # too (otherwise it would become an empty update to that trip).
+        only_this = ((draft.merge_trip_id is None or to_pal) and len(draft.messages) == 1
                      and not draft.photos)
-        with db.connect(self.db_path) as conn:
-            if parsed.message_kind == "other" and only_this:
+        if parsed.message_kind == "other" and only_this:
+            with db.connect(self.db_path) as conn:
                 self._close(conn, draft, "discarded")
-                return ["That doesn't look like a trip report, so I didn't start a draft. "
-                        "/help shows what I understand."]
+            if to_pal:
+                first = draft.messages[0]
+                return self._ask_pal(draft.chat_id, first.text, first.sent_at or utc_iso())
+            return ["That doesn't look like a trip report, so I didn't start a draft. "
+                    "/help shows what I understand."]
+        with db.connect(self.db_path) as conn:
             draft.parsed = parsed
             draft.questions = capture.questions(parsed)
             self._write(conn, draft)

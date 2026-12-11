@@ -13,7 +13,7 @@ import pytest
 
 from pipeline import db, fetch_env
 from pipeline.models import EnvironmentalData, Observation, Spot, Tip, Trip
-from pipeline.pal import conditions, query, registry, tips
+from pipeline.pal import conditions, query, registry, similar_trips, tips
 from pipeline.pal.common import ToolError
 
 JETTY = Spot(name="Example Jetty", aliases=["ej"], lat=10.5, lon=-20.5, type="surf",
@@ -331,7 +331,7 @@ def test_definitions_shape():
     defs = registry.definitions()
     names = [d["name"] for d in defs]
     assert names == ["find_trips", "get_trip", "catch_stats", "find_observations",
-                     "list_spots", "forecast_conditions", "find_tips"]
+                     "list_spots", "forecast_conditions", "find_tips", "similar_trips"]
     for d in defs:
         assert set(d) == {"name", "description", "input_schema"}
         schema = d["input_schema"]
@@ -397,3 +397,48 @@ def test_cli_pal(log, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main()
     assert "not found" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# similar_trips (#78)
+# ---------------------------------------------------------------------------
+
+def test_similar_trips_to_a_trip(log, db_path):
+    out = similar_trips.similar_trips(trip_id=log["recent_good"], n=3, db_path=db_path)
+    assert out["target"]["trip_id"] == log["recent_good"]
+    ids = [m["trip_id"] for m in out["matches"]]
+    assert log["recent_good"] not in ids and ids[0] == log["old_good"]  # same spot, conditions
+    best = out["matches"][0]
+    assert best["outcome"]["fish"] == 4 and best["spots"] == ["Example Jetty"]
+    assert best["why_similar"]
+    # SI units like the other pal tools (similar works in mph / degF internally).
+    assert best["conditions"]["wind_speed_mps"] == pytest.approx(4.5, abs=0.1)
+    assert best["conditions"]["water_temp_c"] == pytest.approx(15.0, abs=0.1)
+    assert "of 3 similar trips caught fish" in out["summary"]
+    assert "anecdotes" in out["note"]                # only 5 trips in the log
+
+
+def test_similar_trips_to_a_spot_offline(log, db_path):
+    out = similar_trips.similar_trips(spot="ej", at="2026-05-10T19:30",
+                                      fetch_conditions=False, db_path=db_path)
+    assert out["target"]["spots"] == ["Example Jetty"]
+    assert out["target"]["conditions"]["season"] == "Spring"
+    assert out["matches"][0]["spots"] == ["Example Jetty"]
+
+
+@pytest.mark.parametrize("args,message", [
+    ({}, "either trip_id"),
+    ({"trip_id": 1, "spot": "ej"}, "either trip_id"),
+    ({"trip_id": 999}, "No trip with id 999"),
+    ({"spot": "Atlantis Reef", "fetch_conditions": False}, "No spot matches"),
+    ({"spot": "ej", "at": "tomorrow", "fetch_conditions": False}, "local time"),
+])
+def test_similar_trips_errors(log, args, message):
+    text, is_error = registry.run("similar_trips", args)
+    assert is_error and message in json.loads(text)["error"]
+
+
+def test_similar_trips_opens_the_database_read_only(log, db_path, monkeypatch):
+    monkeypatch.setattr(db, "connect", lambda *a, **k: pytest.fail("read-write connection"))
+    out = registry.call("similar_trips", {"trip_id": log["far"], "n": 2}, db_path=db_path)
+    assert len(out["matches"]) == 2
