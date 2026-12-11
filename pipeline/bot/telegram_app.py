@@ -161,6 +161,12 @@ class TelegramHandlers:
         await self._reply(update, await asyncio.to_thread(
             self.core.cmd_cancel, update.effective_chat.id))
 
+    async def on_skip(self, update, context) -> None:
+        if not self.is_allowed(update):
+            return
+        await self._reply(update, await asyncio.to_thread(
+            self.core.cmd_skip, update.effective_chat.id))
+
     async def on_text(self, update, context) -> None:
         if not self.is_allowed(update):
             return
@@ -235,6 +241,7 @@ def build_application(token: str, handlers: TelegramHandlers):
     app.add_handler(CommandHandler("status", handlers.on_status, filters=allowed))
     app.add_handler(CommandHandler("retry", handlers.on_retry, filters=allowed))
     app.add_handler(CommandHandler("cancel", handlers.on_cancel, filters=allowed))
+    app.add_handler(CommandHandler("skip", handlers.on_skip, filters=allowed))
     app.add_handler(MessageHandler(allowed & new_msg & filters.LOCATION, handlers.on_location))
     app.add_handler(MessageHandler(
         allowed & new_msg & (filters.PHOTO | filters.Document.IMAGE), handlers.on_photo))

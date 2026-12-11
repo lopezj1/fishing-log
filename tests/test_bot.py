@@ -13,7 +13,7 @@ import pytest
 
 from capture_stubs import StubParser, report, seed_spots
 from pipeline import db
-from pipeline.bot import telegram_app
+from pipeline.bot import followups, telegram_app
 from pipeline.bot.core import CaptureBot, classify
 from pipeline.capture import Photo
 from pipeline.parser import ParserError
@@ -218,6 +218,178 @@ def test_enrichment_failure_does_not_lose_the_trip(env):
 
 
 # ---------------------------------------------------------------------------
+# Debrief follow-ups (#82)
+# ---------------------------------------------------------------------------
+
+NO_WATER_NO_BAIT = {"observed_conditions": {"water_clarity": None},
+                    "bait": {"present": None, "type": None, "behavior": None}}
+ANSWER = {**NO_WATER_NO_BAIT,
+          "observed_conditions": {"water_clarity": "stained"},
+          "bait": {"present": True, "type": "sand eels", "behavior": None}}
+CLARITY_Q = "How was the water: clear, slightly stained, stained or dirty?"
+BAIT_Q = "Did you see any bait? If so, what kind?"
+
+
+def test_pick_follow_ups_by_priority_and_cap():
+    bare = report(my_catches=[{"species": "Striped Bass", "qty": 2}], uncertainties=[],
+                  **NO_WATER_NO_BAIT)
+    assert [f.key for f in followups.pick(bare)] == ["lure", "clarity"]
+    assert [f.key for f in followups.pick(bare, limit=5)] == ["lure", "clarity", "bait"]
+    assert [f.key for f in followups.pick(bare, already_asked={"lure"})] == ["clarity", "bait"]
+    assert followups.pick(bare, limit=0) == []
+    assert followups.BY_KEY["lure"].question(bare) == \
+        "What did the Striped Bass hit: which lure or bait?"
+
+    unknown_outcome = report(my_catches=[], trip={"skunked": None}, uncertainties=[])
+    assert [f.key for f in followups.pick(unknown_outcome)] == ["outcome"]
+    assert followups.pick(report(my_catches=[], trip={"skunked": True}, uncertainties=[])) == []
+
+    no_oz = report(my_catches=[{"species": "Bluefish", "qty": 1, "lure": "Kastmaster"}],
+                   uncertainties=[])
+    [oz] = followups.pick(no_oz)
+    assert oz.key == "lure_oz" and oz.question(no_oz) == "What weight was the Kastmaster, in oz?"
+
+    # a field the parser already asked about in the draft is not asked again
+    asked = report(uncertainties=[{"field": "observed_conditions.water_clarity",
+                                   "issue": "?", "question": "Water?"}], **NO_WATER_NO_BAIT)
+    assert [f.key for f in followups.pick(asked)] == ["bait"]
+    assert followups.pick(report()) == []  # complete report: nothing to ask
+
+
+def test_in_scope_only_allows_asked_fields():
+    assert followups.in_scope(["observed_conditions.water_clarity", "notes[0]",
+                               "uncertainties"], ["clarity"])
+    assert followups.in_scope(["my_catches[1].lure_oz"], ["lure_oz"])
+    assert not followups.in_scope(["my_catches[0].qty"], ["lure", "lure_oz"])
+    assert not followups.in_scope(["bait.type"], ["clarity"])
+
+
+def test_follow_up_questions_after_save_and_answer_updates_trip(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.parser.responses["stained, sand eels around"] = ANSWER
+    [summary] = env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    assert CLARITY_Q not in summary  # asked after the save, not in the draft
+    saved, ask = env.bot.handle_text(CHAT, 2, "ok", at(1))
+    assert saved.startswith("Saved trip #1")
+    assert ask == f'Two quick questions (just reply, or "skip"):\n- {CLARITY_Q}\n- {BAIT_Q}'
+    assert CLARITY_Q in env.bot.cmd_status(CHAT)[0]
+
+    [reply] = env.bot.handle_text(CHAT, 3, "stained, sand eels around", at(5))
+    assert reply == ("Thanks, updated trip #1 2026-06-06, Example Jetty:\n"
+                     "Water: stained\nBait: sand eels")
+    call = env.parser.calls[-1]
+    assert call["text"] == "stained, sand eels around"
+    assert call["previous"].endswith(f"[Asked: {CLARITY_Q}]\n\n[Asked: {BAIT_Q}]")
+
+    trip = db.get_trip(1, env.db_path)
+    assert (trip["water_clarity"], trip["bait_type"], trip["bait_present"]) == \
+        ("stained", "sand eels", 1)
+    assert trip["raw_text"] == "ej 7-930 3 stripers\n\nstained, sand eels around"
+    assert count(env.db_path, "trip_messages", "trip_id=1") == 2
+    assert count(env.db_path, "trips") == 1
+    assert count(env.db_path, "bot_followups", "status='answered'") == 1
+    assert count(env.db_path, "bot_drafts", "status='open'") == 0
+    assert env.enriched == [1]  # an answer does not re-run enrichment
+
+
+def test_skip_follow_ups(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    assert len(env.bot.handle_text(CHAT, 2, "ok", at(1))) == 2
+    assert env.bot.handle_text(CHAT, 3, "skip", at(2)) == ["OK, skipped."]
+    assert count(env.db_path, "bot_followups", "status='skipped'") == 1
+    assert len(env.parser.calls) == 1  # "skip" is not parsed
+    # the next message is a normal update draft again
+    [summary] = env.bot.handle_text(CHAT, 4, "forgot: biggest was 9lb", at(3))
+    assert summary.startswith("Update to trip #1")
+    assert env.bot.cmd_skip(CHAT) == ["No follow-up questions to skip."]
+
+
+def test_skip_command_and_ok_dismiss_follow_ups(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    env.bot.handle_text(CHAT, 2, "ok", at(1))
+    assert env.bot.cmd_skip(CHAT) == ["OK, skipped."]
+
+    env.parser.responses["sb 2 fish"] = NO_WATER_NO_BAIT
+    env.bot.handle_text(CHAT, 3, "sb 2 fish", at(60 * 5))
+    assert len(env.bot.handle_text(CHAT, 4, "ok", at(60 * 5 + 1))) == 2
+    assert env.bot.handle_text(CHAT, 5, "ok", at(60 * 5 + 2)) == ["OK, skipped."]
+    assert count(env.db_path, "bot_followups", "status='skipped'") == 2
+
+
+def test_answer_that_changes_more_goes_back_to_a_draft(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.parser.responses["dirty. and it was 5 fish not 3"] = {
+        **NO_WATER_NO_BAIT, "observed_conditions": {"water_clarity": "dirty"},
+        "my_catches": [{"species": "Striped Bass", "qty": 5}]}
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    env.bot.handle_text(CHAT, 2, "ok", at(1))
+    [reply] = env.bot.handle_text(CHAT, 3, "dirty. and it was 5 fish not 3", at(5))
+    assert reply.startswith("That changes more than I asked about")
+    assert "Update to trip #1" in reply and "5x Striped Bass" in reply
+    assert db.get_trip(1, env.db_path)["water_clarity"] is None  # not applied yet
+
+    [saved] = env.bot.handle_text(CHAT, 4, "ok", at(6))  # both questions used up: none more
+    assert saved.startswith("Updated trip #1")
+    assert db.get_trip(1, env.db_path)["water_clarity"] == "dirty"
+    assert db.get_observations(1, "me", env.db_path)[0].qty == 5
+
+
+def test_at_most_two_questions_per_trip_across_rounds(env):
+    one_missing = {"my_catches": [{"species": "Striped Bass", "qty": 3, "lure": "Bucktail"}]}
+    env.parser.responses["ej 7-930 3 stripers"] = one_missing
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    _, ask = env.bot.handle_text(CHAT, 2, "ok", at(1))
+    assert ask == ('A quick question (just reply, or "skip"):\n'
+                   "- What weight was the Bucktail, in oz?")
+    env.bot.handle_text(CHAT, 3, "skip", at(2))
+
+    # a later update leaves more fields empty: one question left, never the same one
+    env.parser.responses["here is a pic, water was weird"] = {**one_missing,
+                                                              **NO_WATER_NO_BAIT}
+    env.bot.handle_text(CHAT, 4, "here is a pic, water was weird", at(30))
+    _, ask = env.bot.handle_text(CHAT, 5, "ok", at(31))
+    assert ask.endswith(f"- {CLARITY_Q}") and "Bucktail" not in ask and BAIT_Q not in ask
+
+    env.bot.handle_text(CHAT, 6, "skip", at(32))
+    env.bot.handle_text(CHAT, 7, "one more thing", at(33))
+    assert len(env.bot.handle_text(CHAT, 8, "ok", at(34))) == 1  # budget spent
+
+
+def test_stale_follow_up_is_not_treated_as_an_answer(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    env.bot.handle_text(CHAT, 2, "ok", at(1))
+    [summary] = env.bot.handle_text(CHAT, 3, "sb 2 fish", at(60 * 5))
+    assert summary.startswith("Draft trip:")
+    assert count(env.db_path, "bot_followups", "status='expired'") == 1
+
+
+def test_answer_parse_failure_keeps_it_in_a_draft(env):
+    env.parser.responses["ej 7-930 3 stripers"] = NO_WATER_NO_BAIT
+    env.parser.responses["clear"] = ParserError("model unavailable")
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    env.bot.handle_text(CHAT, 2, "ok", at(1))
+    [reply] = env.bot.handle_text(CHAT, 3, "clear", at(2))
+    assert "couldn't parse" in reply and "/retry" in reply
+    draft = env.bot.open_draft(CHAT)
+    assert draft.merge_trip_id == 1 and draft.messages[0].asked == [CLARITY_Q, BAIT_Q]
+
+
+def test_yes_answers_a_follow_up_instead_of_dismissing_it(env):
+    env.parser.responses["ej 7-930 3 stripers"] = {"bait": {"present": None, "type": None,
+                                                            "behavior": None}}
+    env.parser.responses["Yes!"] = {"bait": {"present": True, "type": None, "behavior": None}}
+    env.bot.handle_text(CHAT, 1, "ej 7-930 3 stripers", at(0))
+    _, ask = env.bot.handle_text(CHAT, 2, "ok", at(1))
+    assert ask.endswith(f"- {BAIT_Q}")
+    assert env.bot.handle_text(CHAT, 3, "Yes!", at(2)) == [
+        "Thanks, updated trip #1 2026-06-06, Example Jetty:\nBait: yes"]
+    assert db.get_trip(1, env.db_path)["bait_present"] == 1
+
+
+# ---------------------------------------------------------------------------
 # Telegram adapter
 # ---------------------------------------------------------------------------
 
@@ -297,7 +469,7 @@ def test_location_handler(handlers, env):
 def test_build_application_registers_guard_and_handlers(handlers):
     app = telegram_app.build_application("123456:TEST-TOKEN", handlers)
     assert any(h.callback == handlers.guard for h in app.handlers[-1])
-    assert len(app.handlers[0]) == 7
+    assert len(app.handlers[0]) == 8
 
 
 def test_token_is_redacted_from_logs():

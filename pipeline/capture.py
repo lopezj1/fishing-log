@@ -665,14 +665,17 @@ def _flatten(value: Any, prefix: str = "") -> dict[str, Any]:
     return {prefix: value}
 
 
+def changed_fields(old: Optional[dict], new: dict) -> list[str]:
+    """Flattened paths (e.g. 'my_catches[0].lure') that differ between two
+    parser outputs (JSON dicts)."""
+    a, b = _flatten(old or {}), _flatten(new)
+    return [k for k in sorted(set(a) | set(b)) if a.get(k, None) != b.get(k, None)]
+
+
 def diff_parsed(old: Optional[dict], new: dict) -> list[str]:
     """Human-readable field changes between two parser outputs (JSON dicts)."""
     a, b = _flatten(old or {}), _flatten(new)
-    changes = []
-    for key in sorted(set(a) | set(b)):
-        if a.get(key, None) != b.get(key, None):
-            changes.append(f"{key}: {a.get(key)!r} -> {b.get(key)!r}")
-    return changes
+    return [f"{key}: {a.get(key)!r} -> {b.get(key)!r}" for key in changed_fields(old, new)]
 
 
 @dataclass

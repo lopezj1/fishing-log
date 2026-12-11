@@ -32,6 +32,7 @@ explicitly.
 | 5 | `0005_xlsx_import.sql` | `trips.source_key` (unique), `trips.import_flags` (JSON), `trips.obs_moon_illumination_pct` / `obs_moon_phase`, `tips.source_key` (unique), for `import-xlsx` |
 | 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
 | 7 | `0007_observed_daily.sql` | Measured marine data on `environmental_data` (`observed_water_temp_c`, `water_temp_source`, `buoy_*`, `wave_height_source`), `rain_72h_mm`; tables `daily_conditions`, `river_discharge`; view `spot_daily_conditions`; `trip_conditions` rebuilt to prefer measured values |
+| 9 | `0009_bot_followups.sql` | Table `bot_followups`: debrief follow-up questions the bot asked about a saved trip (`keys`, `questions`, `status` open/answered/skipped/expired); at most one open round per chat |
 
 ### Trip capture (0006)
 
@@ -52,6 +53,17 @@ tide stages → `obs_tide`; notes, technique and extra observations → `notes`;
 `tips` (trip's first spot, season from the date). The spot is looked up by
 name/alias (`find_spot`); an unknown one becomes a placeholder spot with
 `needs_review = 1` (coordinates from a location pin when there is one).
+
+### Debrief follow-ups (0009)
+
+After the bot saves a trip it asks for manual-only fields the parse left empty
+(`pipeline/bot/followups.py`, in priority order: catch outcome, lure, water
+clarity, baitfish, lure oz), skipping fields the parser already flagged as
+uncertain. Each round is a `bot_followups` row; the keys of every round for a
+trip count towards a cap of two questions per trip and are never asked again.
+The answer is stored like any other message in `trip_messages` (its `asked`
+holds the questions) and the trip is re-parsed from all its messages, so
+`fishing-log reparse` reproduces it.
 
 v1 → v2 data mapping: trips keep id, times, GPS, location_name, notes, FIT
 path and station. `source` becomes `garmin` if a FIT path is set, otherwise
