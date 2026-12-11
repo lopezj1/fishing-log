@@ -456,15 +456,64 @@ def trip_exists_for_fit(fit_path: str, db_path: Optional[Path] = None) -> bool:
     return row is not None
 
 
-def insert_gps_track(trip_id: int, records: list[dict],
-                     db_path: Optional[Path] = None) -> None:
-    """Bulk-insert GPS track records."""
+def find_trip_for_fit(fit_path: str, activity_key: Optional[str] = None,
+                      start_time: Optional[str] = None,
+                      db_path: Optional[Path] = None) -> Optional[dict]:
+    """The trip a FIT activity is already attached to, if any.
+
+    Matches the file path, else the activity key (a moved or re-exported copy),
+    else a FIT trip ingested before activity keys existed whose ``start_time``
+    is the activity's start.
+    """
     with connect(db_path) as conn:
-        conn.executemany(
-            """INSERT INTO gps_track (trip_id, ts, lat, lon, altitude_m, speed_mps)
-               VALUES (:trip_id, :ts, :lat, :lon, :altitude_m, :speed_mps)""",
-            [{"trip_id": trip_id, **r} for r in records],
-        )
+        row = conn.execute("SELECT * FROM trips WHERE fit_file_path=? ORDER BY id",
+                           (fit_path,)).fetchone()
+        if row is None and activity_key:
+            row = conn.execute("SELECT * FROM trips WHERE fit_activity_key=?",
+                               (activity_key,)).fetchone()
+        if row is None and start_time:
+            row = conn.execute(
+                "SELECT * FROM trips WHERE fit_file_path IS NOT NULL "
+                "AND fit_activity_key IS NULL AND start_time=? ORDER BY id",
+                (start_time,)).fetchone()
+    return dict(row) if row else None
+
+
+def fit_match_candidates(start_time: str, end_time: str,
+                         db_path: Optional[Path] = None) -> list[dict]:
+    """Trips without a FIT activity whose date is within a day of the window.
+
+    A coarse pre-filter on ``trip_date``; ``pipeline.ingest_fit.match_trip``
+    applies the actual time-window rules. Rows are raw ``trips`` columns (no
+    spot fallback for lat/lon) plus ``n_spots``.
+    """
+    lo = (_as_utc(start_time) - timedelta(days=1)).date().isoformat()
+    hi = (_as_utc(end_time) + timedelta(days=1)).date().isoformat()
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """SELECT t.*, (SELECT COUNT(*) FROM trip_spots ts WHERE ts.trip_id = t.id)
+                      AS n_spots
+               FROM trips t
+               WHERE t.fit_file_path IS NULL AND t.fit_activity_key IS NULL
+                 AND t.trip_date BETWEEN ? AND ?
+               ORDER BY t.id""", (lo, hi)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def insert_gps_track(trip_id: int, records: list[dict],
+                     db_path: Optional[Path] = None, replace: bool = False,
+                     conn: Optional[sqlite3.Connection] = None) -> None:
+    """Bulk-insert GPS track records; ``replace`` drops the trip's old track first."""
+    if conn is None:
+        with connect(db_path) as c:
+            return insert_gps_track(trip_id, records, replace=replace, conn=c)
+    if replace:
+        conn.execute("DELETE FROM gps_track WHERE trip_id=?", (trip_id,))
+    conn.executemany(
+        """INSERT INTO gps_track (trip_id, ts, lat, lon, altitude_m, speed_mps)
+           VALUES (:trip_id, :ts, :lat, :lon, :altitude_m, :speed_mps)""",
+        [{"trip_id": trip_id, **r} for r in records],
+    )
 
 
 # ---------------------------------------------------------------------------

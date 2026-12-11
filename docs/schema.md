@@ -33,6 +33,33 @@ explicitly.
 | 6 | `0006_trip_capture.sql` | Trip capture: `trips.parsed_json`/`parser_schema_version`/`parsed_at`, `spots.needs_review`, `observations.from_parser`, `tips.trip_id`, tables `trip_messages`, `trip_photos`, `bot_drafts`, `bot_seen_messages` |
 | 7 | `0007_observed_daily.sql` | Measured marine data on `environmental_data` (`observed_water_temp_c`, `water_temp_source`, `buoy_*`, `wave_height_source`), `rain_72h_mm`; tables `daily_conditions`, `river_discharge`; view `spot_daily_conditions`; `trip_conditions` rebuilt to prefer measured values |
 | 8 | `0008_bot_followups.sql` | Table `bot_followups`: debrief follow-up questions the bot asked about a saved trip (`keys`, `questions`, `status` open/answered/skipped/expired); at most one open round per chat |
+| 9 | `0009_fit_match.sql` | `trips.fit_activity_key` (unique when set) and `trips.fit_filled` (JSON) for attaching FIT activities to existing trips; index on `gps_track(trip_id, ts)` |
+
+### FIT activities on existing trips (0009)
+
+`fishing-log ingest` attaches a FIT activity to a trip that overlaps it in
+time instead of creating a new trip (`pipeline/ingest_fit.py`, rules in its
+module docstring):
+
+- Candidates are trips without a FIT activity (`fit_file_path` and
+  `fit_activity_key` NULL). A trip matches when its UTC window, widened by
+  `FIT_MATCH_TOLERANCE_MIN` (default 60) minutes on each side, overlaps the
+  activity's session window; a trip with one time uses it as both ends. The
+  largest real overlap wins, then the closest midpoint, then the lowest id.
+  With no timed match, a single untimed trip whose `trip_date` is the
+  activity's local date matches; several are ambiguous and the file is not
+  ingested.
+- Attaching writes `gps_track`, `fit_file_path`, `fit_activity_key`, and fills
+  only empty values: `lat`/`lon`, missing `start_time`/`end_time` (+
+  `start_local`/`end_local`, `tz`), `duration_hours`; when the trip has no
+  spots, the nearest spot within `SPOT_MATCH_RADIUS_KM` and `noaa_station_id`.
+  `trip_date`, `source`, notes, observed conditions and parser columns are
+  never touched. `fit_filled` records the filled fields.
+- `fit_activity_key` is `<manufacturer>:<serial>:<time_created>` from the FIT
+  `file_id` message (else `start:<session start>`). An activity is already
+  ingested when its path, its key, or (for FIT trips from before 0009) its
+  start time matches a trip; it is then skipped, or with
+  `skip_if_exists=False` its track is replaced, never duplicated.
 
 ### Trip capture (0006)
 
@@ -84,7 +111,7 @@ row becomes one `observations` row with `who='me'`, `qty=1`,
 | `environmental_data` | API and computed values per trip (SI units, UTC). See below |
 | `condition_snapshots` | Hourly conditions over the trip window: `ts` (UTC, on the hour, from the hour at/before start to the hour at/after end), `wind_speed_mps`, `wind_direction_deg`, `wind_gust_mps`, `air_temp_c`, `pressure_msl_hpa`, `cloudcover_pct`, `precipitation_mm`, `weather_code`, plus `wave_height_m` and `water_temp_c` (SST) when the Marine API covers the point. Unique per (`trip_id`, `ts`) |
 | `tips` | `text`, optional `spot_id`, `season`, `conditions` (JSON object), `source` |
-| `gps_track` | FIT track points (unchanged) |
+| `gps_track` | FIT track points; the trip they belong to may be a captured trip the activity was attached to (0009) |
 
 Helpers in `pipeline/db.py`: `connect()` (connection context manager),
 `migrate()`, `upsert_spot` / `get_spot` / `list_spots` / `delete_spot` /

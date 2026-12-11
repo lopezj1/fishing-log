@@ -91,6 +91,9 @@ class Settings:
     daily_since: str = "2018-01-01"
     # Optional api.data.gov key for the USGS Water Data API (higher rate limit).
     usgs_api_key: Optional[str] = None
+    # A FIT activity is attached to an existing trip whose time window,
+    # widened by this many minutes on each side, overlaps the activity.
+    fit_match_tolerance_min: float = 60.0
 
     @classmethod
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "Settings":
@@ -110,6 +113,7 @@ class Settings:
             water_temp_radius_km=_positive_float(env, "WATER_TEMP_RADIUS_KM", 40.0),
             daily_since=_iso_date(env, "DAILY_SINCE", "2018-01-01"),
             usgs_api_key=_get(env, "USGS_API_KEY"),
+            fit_match_tolerance_min=_positive_float(env, "FIT_MATCH_TOLERANCE_MIN", 60.0),
         )
 
 
@@ -133,3 +137,4 @@ DISPLAY_WEIGHT_UNIT = settings.display_weight_unit
 WATER_TEMP_RADIUS_KM = settings.water_temp_radius_km
 DAILY_SINCE = settings.daily_since
 USGS_API_KEY = settings.usgs_api_key
+FIT_MATCH_TOLERANCE_MIN = settings.fit_match_tolerance_min

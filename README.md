@@ -62,6 +62,7 @@ All settings are optional environment variables (set them in `.env` or your shel
 | `SPOT_MATCH_RADIUS_KM` | `10` | GPS trips are linked to the nearest spot within this distance |
 | `DEFAULT_NOAA_STATION` | unset | Tide station when no spot provides one (unset: skip tides for those trips) |
 | `WATER_TEMP_RADIUS_KM` | `40` | Use the nearest CO-OPS water temperature station within this distance when the spot's station has no sensor |
+| `FIT_MATCH_TOLERANCE_MIN` | `60` | A FIT activity is attached to an existing trip whose time window, widened by this many minutes on each side, overlaps it |
 | `DAILY_SINCE` | `2018-01-01` | First day of `fishing-log daily --backfill` |
 | `USGS_API_KEY` | unset | Optional api.data.gov key for the USGS Water Data API |
 | `DISPLAY_TEMP_UNIT` | `F` | `C` or `F` |
@@ -99,7 +100,25 @@ fishing-log ingest --all
 fishing-log ingest path/to/activity.fit
 ```
 
-Already-ingested files are skipped automatically.
+Already-ingested files are skipped automatically, including a moved or
+re-exported copy of an activity (recognized by the FIT file id).
+
+When an activity overlaps a trip you already logged (e.g. via Telegram), it is
+attached to that trip instead of creating a second one:
+
+- **Match**: the trip's start-end window, widened by `FIT_MATCH_TOLERANCE_MIN`
+  (default 60) on each side, overlaps the activity. A trip with no times
+  matches only if it is the only such trip on the activity's local date.
+  Trips that already have a FIT activity are not candidates.
+- **Several matches**: the trip with the largest overlap gets the activity;
+  the others are listed and left alone. Several untimed trips on that date are
+  ambiguous: nothing is written, add times to one of them and ingest again.
+- **What the FIT adds**: the GPS track, always; and only fields the trip
+  leaves empty: coordinates (track centroid), missing start/end times and
+  duration, the nearest spot and its tide station when the trip has no spot.
+  Captured values (times, pin coordinates, spots, conditions, notes) are never
+  overwritten. `trips.fit_filled` lists what the FIT filled. If the trip was
+  already enriched, the output suggests `fishing-log enrich <id>`.
 
 ### Enrich with environmental data
 
@@ -452,7 +471,7 @@ fishing-log/
 │   ├── db.py            # Connections, migration runner and query helpers
 │   ├── migrations/      # Numbered schema migrations (NNNN_name.sql / .py)
 │   ├── localtime.py     # Timezone helpers
-│   ├── ingest_fit.py    # Garmin FIT file decoder
+│   ├── ingest_fit.py    # Garmin FIT file decoder; attaches activities to overlapping trips
 │   ├── stations.py      # Spot-based NOAA tide station lookup
 │   ├── fetch_env.py     # External API calls (weather, tides) + local astronomy
 │   ├── observed.py      # Measured data: CO-OPS water temp, NDBC buoys, USGS discharge
