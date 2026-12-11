@@ -19,7 +19,7 @@ from pipeline import derive_metrics, fetch_env
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 FORECAST_HOURLY = (
     "wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,"
-    "pressure_msl,precipitation,weather_code"
+    "pressure_msl,cloudcover,precipitation,weather_code"
 )
 # The forecast API serves about 3 months of past hours and 16 days ahead.
 FORECAST_PAST_DAYS = 80

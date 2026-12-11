@@ -353,6 +353,26 @@ def cmd_similar(args):
         print(similar.format_table(target, matches))
 
 
+def cmd_pal(args):
+    import json
+
+    from pipeline.pal import registry
+
+    if args.tool is None:
+        for d in registry.definitions():
+            print(f"{d['name']}: {', '.join(d['input_schema']['properties'])}")
+        return
+    try:
+        arguments = json.loads(args.input) if args.input else {}
+    except json.JSONDecodeError as exc:
+        print(f"Input is not valid JSON: {exc}", file=sys.stderr)
+        sys.exit(1)
+    text, is_error = registry.run(args.tool, arguments)
+    print(json.dumps(json.loads(text), indent=2, ensure_ascii=False))
+    if is_error:
+        sys.exit(1)
+
+
 def cmd_db(args):
     if args.db_command == "migrate":
         before, after = db.migrate(verbose=True)
@@ -560,6 +580,12 @@ def main():
     p_similar.add_argument("--offline", action="store_true",
                            help="With --spot: skip tide/weather lookups (sun, moon, season only)")
 
+    # pal: run the fishing pal's tools by hand
+    p_pal = sub.add_parser("pal", help="Run a fishing pal tool (no arguments: list them)")
+    p_pal.add_argument("tool", nargs="?", help="Tool name, e.g. find_trips")
+    p_pal.add_argument("input", nargs="?",
+                       help='Tool input as JSON, e.g. \'{"spot": "Example Jetty"}\'')
+
     args = parser.parse_args()
     if args.command == "similar" and args.at and args.trip is not None:
         parser.error("--at goes with --spot, not --trip")
@@ -584,6 +610,7 @@ def main():
         "reparse": cmd_reparse,
         "bot": cmd_bot,
         "similar": cmd_similar,
+        "pal": cmd_pal,
     }
 
     dispatch[args.command](args)

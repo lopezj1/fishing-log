@@ -57,6 +57,20 @@ def connect(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+@contextmanager
+def connect_readonly(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
+    """Read-only connection (``mode=ro`` and ``PRAGMA query_only``): any write
+    raises ``sqlite3.OperationalError``. The database must already exist."""
+    path = _path(db_path).resolve()
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only = ON")
+        yield conn
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------------------
 # Migrations
 # ---------------------------------------------------------------------------
@@ -237,38 +251,42 @@ def delete_spot(spot_id: int, db_path: Optional[Path] = None) -> bool:
 
 
 def find_spot(query: str, db_path: Optional[Path] = None,
-              cutoff: float = 0.8) -> Optional[Spot]:
+              cutoff: float = 0.8, conn: Optional[sqlite3.Connection] = None
+              ) -> Optional[Spot]:
     """Look up a spot by name or alias.
 
     Order: exact name, exact alias (both case-insensitive), then a
     punctuation/space-insensitive match, then the closest fuzzy match
-    (difflib ratio >= cutoff) over all names and aliases.
+    (difflib ratio >= cutoff) over all names and aliases. Uses ``conn`` when
+    given (e.g. a read-only one), else opens its own.
     """
     q = (query or "").strip()
     if not q:
         return None
-    with connect(db_path) as conn:
-        row = conn.execute("SELECT * FROM spots WHERE name=?", (q,)).fetchone()
-        if row is None:
-            row = conn.execute(
-                """SELECT s.* FROM spot_aliases a JOIN spots s ON s.id = a.spot_id
-                   WHERE a.alias=? ORDER BY s.id LIMIT 1""", (q,)).fetchone()
-        if row is None:
-            candidates: dict[str, int] = {}
-            for spot_id, label in conn.execute(
-                "SELECT id, name FROM spots UNION ALL "
-                "SELECT spot_id, alias FROM spot_aliases ORDER BY 1"
-            ):
-                candidates.setdefault(_norm(label), spot_id)
-            nq = _norm(q)
-            match = nq if nq in candidates else None
-            if match is None and nq:
-                close = difflib.get_close_matches(nq, candidates.keys(), n=1, cutoff=cutoff)
-                match = close[0] if close else None
-            if match is not None:
-                row = conn.execute("SELECT * FROM spots WHERE id=?",
-                                   (candidates[match],)).fetchone()
-        return _spot_from_row(conn, row) if row else None
+    if conn is None:
+        with connect(db_path) as c:
+            return find_spot(q, cutoff=cutoff, conn=c)
+    row = conn.execute("SELECT * FROM spots WHERE name=?", (q,)).fetchone()
+    if row is None:
+        row = conn.execute(
+            """SELECT s.* FROM spot_aliases a JOIN spots s ON s.id = a.spot_id
+               WHERE a.alias=? ORDER BY s.id LIMIT 1""", (q,)).fetchone()
+    if row is None:
+        candidates: dict[str, int] = {}
+        for spot_id, label in conn.execute(
+            "SELECT id, name FROM spots UNION ALL "
+            "SELECT spot_id, alias FROM spot_aliases ORDER BY 1"
+        ):
+            candidates.setdefault(_norm(label), spot_id)
+        nq = _norm(q)
+        match = nq if nq in candidates else None
+        if match is None and nq:
+            close = difflib.get_close_matches(nq, candidates.keys(), n=1, cutoff=cutoff)
+            match = close[0] if close else None
+        if match is not None:
+            row = conn.execute("SELECT * FROM spots WHERE id=?",
+                               (candidates[match],)).fetchone()
+    return _spot_from_row(conn, row) if row else None
 
 
 def resolve_spots(cell: str, db_path: Optional[Path] = None
