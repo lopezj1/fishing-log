@@ -341,6 +341,22 @@ and aliases, then `fishing-log spots load` clears the flag.
 Your real spot list is personal data: keep it in `FISHING_LOG_DATA_DIR`, outside
 the repo. `seed/spots.example.json` shows the format with fictional spots.
 
+## Deployment
+
+The Telegram bot runs on the home server as a Docker Compose service
+(`docker/compose.yml`, restarts on failure and at boot), with the data
+directory bind-mounted from local disk and secrets from `.env`:
+
+```bash
+docker compose -f docker/compose.yml up -d --build
+```
+
+`docker/backup.sh` backs up the SQLite database (online copy plus
+`integrity_check`), the data files and the config to the NAS every night, and
+`docker/restore-test.sh` checks that the newest backup restores. See
+[docs/deploy.md](docs/deploy.md) for setup, the crontab line, and the restore
+procedure.
+
 ## Database Schema
 
 The schema is versioned with `PRAGMA user_version` and upgraded by numbered
@@ -399,6 +415,8 @@ fishing-log/
 │   ├── capture.py       # Messages -> parsed trip -> DB; reparse
 │   ├── bot/             # Telegram bot (core.py logic, telegram_app.py adapter)
 ├── docs/schema.md       # Schema v2 and log_sheet column sources
+├── docs/deploy.md       # Home server deployment, backups, restore
+├── docker/             # Dockerfile, compose.yml, backup.sh, restore-test.sh
 ├── tests/               # pytest suite
 ├── data/                # Default data directory (db + fits/)
 └── reports/             # CSV export output

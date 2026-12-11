@@ -1,0 +1,18 @@
+# Build context for docker/Dockerfile (#63): only pyproject/uv.lock, cli.py, config.py,
+# pipeline/ and seed/ are used. Keep secrets, private data and local state out.
+.env
+**/.env
+.git
+.github
+.claude
+.venv
+data
+reports
+tests
+docs
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+*.egg-info
+.coverage
